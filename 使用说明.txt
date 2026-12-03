@@ -776,8 +776,10 @@ D:\V2S\
 
   8G 显存能跑的，按性价比排：
 
-    Qwen3-4B-Instruct（Q4_K_M）  2.5G   默认首选
+    Qwen3.5-4B（Q4_K_M）         2.5G   默认首选，程序默认找这个名字
         十几秒出一份六段式，结构完整，日常全靠它。
+        （Qwen3-4B 同尺寸也能直接用，改名成 Qwen3.5-4B-Q4_K_M.gguf
+          或者改 server.ps1 里的 model 字段）
 
     Gemma-3-4B-it                2.7G   文风偏文艺
         写氛围、写情绪比 Qwen 顺，逻辑稍弱。
