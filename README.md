@@ -70,7 +70,7 @@ pip install faster-whisper pyannote.audio soundfile numpy
 
 | 模型 | 文件大概多大 | 什么情况下用它 |
 |---|---|---|
-| **Qwen3-4B-Instruct（Q4_K_M）** | 2.5G | 默认首选。十几秒出一份六段式，结构完整，日常全靠它 |
+| **Qwen3.5-4B（Q4_K_M）** | 2.5G | 默认首选，代码里默认就找 `Qwen3.5-4B-Q4_K_M.gguf`。十几秒出一份六段式，结构完整 |
 | Qwen3-4B-Thinking | 2.5G | 想让它多琢磨一会儿，慢一倍，逻辑题式的内容更稳 |
 | Gemma-3-4B-it | 2.7G | 文风偏文艺，写氛围、写情绪比 Qwen 顺 |
 | Qwen2.5-7B-Instruct（Q4_K_M） | 4.7G | 更听话、更少自己加戏，但上下文只能开 4096-8192，长稿容易断 |
