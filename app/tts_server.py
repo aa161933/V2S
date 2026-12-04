@@ -45,6 +45,22 @@ def load_model():
         STATE['loading'] = False
 
 
+_ALIAS = {
+    'slow': 'low', 'slower': 'very_low', 'very_slow': 'very_low',
+    'fast': 'high', 'faster': 'very_high', 'very_fast': 'very_high',
+    'medium': 'moderate', 'mid': 'moderate', 'normal': 'moderate',
+}
+
+
+def _pick(val, table, default):
+    """把前端口语化的音色参数收敛到 Spark-TTS 认可的枚举值。"""
+    v = str(val or '').strip()
+    if v in table:
+        return v
+    v = _ALIAS.get(v.lower(), v)
+    return v if v in table else default
+
+
 def synth(text, gender='female', age='Youth-Adult', pitch='moderate', speed='moderate',
           ref='', prompt_text='', filename='voice.wav'):
     import numpy as np
@@ -52,6 +68,12 @@ def synth(text, gender='female', age='Youth-Adult', pitch='moderate', speed='mod
 
     if not STATE['ready']:
         raise RuntimeError(STATE['error'] or '模型还没加载完，等一下再试')
+    from aicg3d_sparktts.utils.token_parser import AGE_MAP, GENDER_MAP, LEVELS_MAP
+
+    gender = _pick(gender, GENDER_MAP, 'female')
+    age = _pick(age, AGE_MAP, 'Youth-Adult')
+    pitch = _pick(pitch, LEVELS_MAP, 'moderate')
+    speed = _pick(speed, LEVELS_MAP, 'moderate')
     tts = STATE['tts']
     kwargs = dict(text=text, max_new_tokens=3000)
     if ref:

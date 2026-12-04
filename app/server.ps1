@@ -4,6 +4,7 @@
 )
 
 $ErrorActionPreference = 'Stop'
+$script:V2S_VERSION = '1.1'
 $AppDir = $PSScriptRoot
 $Base = Split-Path -Parent $AppDir
 $Work = Join-Path $Base 'work'
@@ -493,6 +494,8 @@ $script:TtsScript = Join-Path $AppDir 'tts_server.py'
 $script:TtsPort = 8794
 $script:VoiceSepScript = Join-Path $AppDir 'vocalsep.py'
 $script:VoicesDir = Join-Path $OutDir 'voices'
+$script:VPreviewDir = Join-Path $Work 'voice_preview'
+if (-not (Test-Path -LiteralPath $script:VPreviewDir)) { New-Item -ItemType Directory -Force -Path $script:VPreviewDir | Out-Null }
 $script:DropScript = Join-Path $AppDir 'voicedrop.py'
 $script:DropDir = Join-Path $Work 'drop'
 if (-not (Test-Path -LiteralPath $script:DropDir)) { New-Item -ItemType Directory -Force -Path $script:DropDir | Out-Null }
@@ -518,16 +521,40 @@ function Start-TtsServer {
     return '配音服务起不来，看看 temp\tts_server.err.log'
 }
 
-function Get-TtsError($ex) {
-    $msg = $ex.Message
+function Get-TtsError($err) {
+    $msg = ''
+    # pwsh 7：异常对象里直接带响应体
+    try { $msg = [string]$err.ErrorDetails.Message } catch { }
+    if (-not $msg) { try { $msg = [string]$err.Exception.Message } catch { } }
+    # Windows PowerShell 5.1 的老路
     try {
-        $sr = New-Object IO.StreamReader($ex.Response.GetResponseStream())
-        $txt = $sr.ReadToEnd(); $sr.Close()
-        if ($txt) {
-            try { $dj = $txt | ConvertFrom-Json; if ($dj.error) { $msg = $dj.error } } catch { }
+        $resp = $err.Exception.Response
+        if (-not $msg -and $resp -and $resp.GetResponseStream) {
+            $sr = New-Object IO.StreamReader($resp.GetResponseStream())
+            $msg = $sr.ReadToEnd(); $sr.Close()
         }
     } catch { }
+    if ($msg) { try { $dj = $msg | ConvertFrom-Json; if ($dj.error) { $msg = [string]$dj.error } } catch { } }
+    if (-not $msg) { $msg = '配音服务出错了' }
     return $msg
+}
+
+# 模型没加载就先拉起来，等它 ready 再往下走
+function Wait-TtsReady([int]$maxSec = 180) {
+    $h = $null
+    try { $h = Invoke-RestMethod -Uri "http://127.0.0.1:$($script:TtsPort)/health" -TimeoutSec 5 } catch { return '配音服务连不上' }
+    if ([bool]$h.ready) { return '' }
+    if (-not [bool]$h.loading) {
+        try { $null = Invoke-RestMethod -Uri "http://127.0.0.1:$($script:TtsPort)/load" -Method Post -Body '{}' -ContentType 'application/json' -TimeoutSec 10 } catch { }
+    }
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt $maxSec) {
+        Start-Sleep -Milliseconds 800
+        try { $h = Invoke-RestMethod -Uri "http://127.0.0.1:$($script:TtsPort)/health" -TimeoutSec 5 } catch { continue }
+        if ([bool]$h.ready) { return '' }
+        if ([string]$h.error) { return ('模型加载失败：' + [string]$h.error) }
+    }
+    return '模型加载超时了，再点一次「生成全部台词」（第一次加载慢，之后就快了）'
 }
 
 function Invoke-TtsStatus($req, $res) {
@@ -540,6 +567,15 @@ function Invoke-TtsStatus($req, $res) {
     }
 }
 
+function Invoke-TtsLoad($req, $res) {
+    $bad = Start-TtsServer
+    if ($bad) { Send-Json $res @{ ok = $false; error = $bad } 500; return }
+    try {
+        $null = Invoke-RestMethod -Uri "http://127.0.0.1:$($script:TtsPort)/load" -Method Post -Body '{}' -ContentType 'application/json' -TimeoutSec 10
+    } catch { }
+    Send-Json $res @{ ok = $true; loading = $true }
+}
+
 function Invoke-Tts($req, $res) {
     $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
     $body = $reader.ReadToEnd(); $reader.Close()
@@ -547,6 +583,8 @@ function Invoke-Tts($req, $res) {
 
     $bad = Start-TtsServer
     if ($bad) { Send-Json $res @{ ok = $false; error = $bad } 500; return }
+    $bad = Wait-TtsReady
+    if ($bad) { Send-Json $res @{ ok = $false; error = $bad; loading = $true } 503; return }
 
     $json = $payload | ConvertTo-Json -Compress -Depth 6
     try {
@@ -554,7 +592,7 @@ function Invoke-Tts($req, $res) {
             -Body ([Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 900
         Send-Json $res $r
     } catch {
-        Send-Json $res @{ ok = $false; error = (Get-TtsError $_.Exception) } 500
+        Send-Json $res @{ ok = $false; error = (Get-TtsError $_) } 500
     }
 }
 
@@ -572,7 +610,7 @@ function Invoke-TtsAssemble($req, $res) {
             -Body ([Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 300
         Send-Json $res $r
     } catch {
-        Send-Json $res @{ ok = $false; error = (Get-TtsError $_.Exception) } 500
+        Send-Json $res @{ ok = $false; error = (Get-TtsError $_) } 500
     }
 }
 
@@ -585,6 +623,220 @@ function Invoke-TtsUnload($req, $res) {
     }
 }
 
+# 把刚试听的那一句另存一份，名字带说话人和时间，免得下次试听把同名文件覆盖掉。
+function Invoke-TtsKeep($req, $res) {
+    $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $body = $reader.ReadToEnd(); $reader.Close()
+    try { $payload = $body | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '请求格式错误' } 400; return }
+    $file = [string]$payload.file
+    $name = [string]$payload.name
+    if (-not $file) { Send-Json $res @{ ok = $false; error = '先点一下试听，再保存' } 400; return }
+    if ($file -match '[\\/]' -or $file -match '\.\.') { Send-Json $res @{ ok = $false; error = '文件名不对' } 400; return }
+    $dir = Join-Path $Base 'work\tts'
+    $src = Join-Path $dir $file
+    if (-not (Test-Path -LiteralPath $src)) { Send-Json $res @{ ok = $false; error = '这段试听已经不在了，重新点一次试听' } 404; return }
+    $name = ($name -replace '[\\/:*?"<>|]', '_').Trim()
+    if (-not $name) { $name = '试听_' + (Get-Date).ToString('HHmmss') }
+    $target = Join-Path $dir ($name + '.wav')
+    $i = 2
+    while (Test-Path -LiteralPath $target) { $target = Join-Path $dir ($name + '_' + $i + '.wav'); $i++ }
+    Copy-Item -LiteralPath $src -Destination $target -Force
+    $len = (Get-Item -LiteralPath $target).Length
+    Send-Json $res @{ ok = $true; name = [IO.Path]::GetFileNameWithoutExtension($target); path = $target; sec = [math]::Round(($len - 44) / 32000, 2) }
+}
+
+# 列出 work\tts 里拼好的整段配音，新的排前面，给「盖回视频」挑用
+function Invoke-TtsList($req, $res) {
+    $dir = Join-Path $Work 'tts'
+    $items = New-Object System.Collections.Generic.List[object]
+    if (Test-Path -LiteralPath $dir) {
+        Get-ChildItem -LiteralPath $dir -File -Filter '*.wav' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 40 | ForEach-Object {
+                $items.Add(@{
+                        name = $_.BaseName
+                        file = $_.Name
+                        mb   = [math]::Round($_.Length / 1MB, 2)
+                        wt   = $_.LastWriteTime.ToString('MM-dd HH:mm')
+                    })
+            }
+    }
+    Send-Json $res @{ ok = $true; items = $items }
+}
+
+# 盖音轨的干活函数，返回结果对象，Dub 和 DubAuto 共用
+function Invoke-DubCore($media, $audio, $off) {
+    $dubDir = Join-Path $Work 'dub'
+    if (-not (Test-Path -LiteralPath $dubDir)) { New-Item -ItemType Directory -Force -Path $dubDir | Out-Null }
+
+    $stem = [IO.Path]::GetFileNameWithoutExtension($media.Name)
+    $out = Join-Path $dubDir ($stem + '_新配音.mp4')
+    $i = 2
+    while (Test-Path -LiteralPath $out) { $out = Join-Path $dubDir ($stem + '_新配音_' + $i + '.mp4'); $i++ }
+
+    $errLog = Join-Path $TempDir 'dub.err'
+    if (Test-Path -LiteralPath $errLog) { Remove-Item -LiteralPath $errLog -Force -ErrorAction SilentlyContinue }
+
+    if (-not [double]::IsNaN([double]$off) -and [math]::Abs([double]$off) -gt 0.005) {
+        $ms = [int][math]::Round([math]::Abs([double]$off) * 1000)
+        if ($off -gt 0) {
+            $afFilter = 'adelay=' + $ms + '|' + $ms + ',apad'
+        }
+        else {
+            $afFilter = 'atrim=start=' + ([math]::Abs([double]$off).ToString('0.###', $Inv)) + ',asetpts=PTS-STARTPTS,apad'
+        }
+    }
+    else {
+        $afFilter = 'apad'
+    }
+
+    & $script:FFMPEG -nostdin -v error -y -i $media.FullName -i $audio `
+        -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -af $afFilter -shortest -movflags +faststart $out 2>$errLog
+
+    if (-not (Test-Path -LiteralPath $out)) {
+        $msg = ''
+        if (Test-Path -LiteralPath $errLog) { $msg = (((Get-Content -LiteralPath $errLog -Raw -ErrorAction SilentlyContinue) + '').Trim()) }
+        if (-not $msg) { $msg = 'ffmpeg 没出文件，可能是这条视频的封装不认识' }
+        return @{ ok = $false; error = ('盖音轨失败：' + $msg) }
+    }
+
+    $vi = Get-MediaInfo $media.FullName
+    $ai = Get-MediaInfo $audio
+    $fi = Get-Item -LiteralPath $out
+    return @{
+        ok = $true; name = $fi.Name; path = $out
+        sizeMB = [math]::Round($fi.Length / 1MB, 2)
+        videoSec = $vi.duration; audioSec = $ai.duration
+        offset = [math]::Round([double]$off, 3)
+        note = if ($ai.duration -gt $vi.duration + 0.3) { '配音比视频长，多出来的被截掉了' } elseif ($ai.duration -lt $vi.duration - 0.3) { '配音比视频短，后面补了静音' } else { '长度正好' }
+    }
+}
+
+# 找个能跑 numpy + soundfile 的 python（ComfyUI 自带的最稳）
+function Find-AlignPython {
+    $cands = Get-ChildItem 'D:\' -Directory -Filter 'ComfyUI*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName '.ext\python.exe' }
+    foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { return $c } }
+    $fallback = Join-Path $Base 'runtime\python\python.exe'
+    if (Test-Path -LiteralPath $fallback) { return $fallback }
+    return $null
+}
+
+# 懒人自动对齐：拿原视频音轨和新配音比能量包络，算出该挪多少秒，然后直接盖
+function Invoke-DubAuto($req, $res) {
+    $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $body = $reader.ReadToEnd(); $reader.Close()
+    try { $payload = $body | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '请求格式错误' } 400; return }
+
+    $media = Find-Media $payload.id
+    if (-not $media) { Send-Json $res @{ ok = $false; error = '先在上面选一条视频' } 400; return }
+
+    $af = [string]$payload.audio
+    if ([string]::IsNullOrWhiteSpace($af)) { Send-Json $res @{ ok = $false; error = '先挑一条配音' } 400; return }
+    if ($af -match '[\\/]' -or $af -match '\.\.') { Send-Json $res @{ ok = $false; error = '音频文件名不对' } 400; return }
+    if (-not $af.ToLower().EndsWith('.wav')) { $af = $af + '.wav' }
+    $audio = Join-Path (Join-Path $Work 'tts') $af
+    if (-not (Test-Path -LiteralPath $audio)) { Send-Json $res @{ ok = $false; error = ('没找到配音 ' + $af + '，重新拼一次整段') } 404; return }
+
+    $py = Find-AlignPython
+    if (-not $py) { Send-Json $res @{ ok = $false; error = '没找到能跑对齐脚本的 python' } 500; return }
+    $alignScript = Join-Path $AppDir 'align.py'
+    if (-not (Test-Path -LiteralPath $alignScript)) { Send-Json $res @{ ok = $false; error = '对齐脚本 align.py 不见了' } 500; return }
+
+    $orig = Join-Path $TempDir 'align_orig.wav'
+    & $script:FFMPEG -nostdin -v error -y -i $media.FullName -vn -ac 1 -ar 16000 -c:a pcm_s16le $orig 2>$null
+    if (-not (Test-Path -LiteralPath $orig)) {
+        Send-Json $res @{ ok = $false; error = '这条视频没有音轨，没法自动对齐，手动填个值吧' } 400
+        return
+    }
+
+    $raw = & $py $alignScript $orig $audio 2>&1
+    $line = @($raw) | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1
+    $aj = $null
+    try { $aj = $line | ConvertFrom-Json } catch { $aj = $null }
+    if (-not $aj -or -not $aj.ok) {
+        $msg = if ($aj -and $aj.error) { $aj.error } else { '算不出偏移' }
+        Send-Json $res @{ ok = $false; error = ('自动对齐失败：' + $msg + '，手动填个值吧') } 500
+        return
+    }
+    if ([double]$aj.score -lt 0.35) {
+        Send-Json $res @{ ok = $false; error = ('对不上节奏（相似度只有 ' + $aj.score + '），可能台词改太多，手动填个值吧') } 400
+        return
+    }
+
+    $r = Invoke-DubCore $media $audio ([double]$aj.offset)
+    if (-not $r.ok) { Send-Json $res $r 500; return }
+    $r.score = $aj.score
+    $r.auto = $true
+    if ([double]$aj.score -lt 0.6) { $r.note = [string]$r.note + '（相似度偏低，出片后自己核一眼节奏）' }
+    Send-Json $res $r
+}
+
+# 把一条配音盖回原视频：画面原样拷不重编码，只换音轨，长度以视频为准
+function Invoke-Dub($req, $res) {
+    $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $body = $reader.ReadToEnd(); $reader.Close()
+    try { $payload = $body | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '请求格式错误' } 400; return }
+
+    $media = Find-Media $payload.id
+    if (-not $media) { Send-Json $res @{ ok = $false; error = '先在上面选一条视频' } 400; return }
+
+    $af = [string]$payload.audio
+    if ([string]::IsNullOrWhiteSpace($af)) { Send-Json $res @{ ok = $false; error = '先挑一条配音' } 400; return }
+    if ($af -match '[\\/]' -or $af -match '\.\.') { Send-Json $res @{ ok = $false; error = '音频文件名不对' } 400; return }
+    if (-not $af.ToLower().EndsWith('.wav')) { $af = $af + '.wav' }
+    $audio = Join-Path (Join-Path $Work 'tts') $af
+    if (-not (Test-Path -LiteralPath $audio)) { Send-Json $res @{ ok = $false; error = ('没找到配音 ' + $af + '，重新拼一次整段') } 404; return }
+
+    $off = 0
+    try { $off = [double]$payload.offset } catch { $off = 0 }
+    $r = Invoke-DubCore $media $audio $off
+    if (-not $r.ok) { Send-Json $res $r 500; return }
+    Send-Json $res $r
+}
+
+# 一键卸载：画面 / 写作 / 语音 / TTS 全退出来，显存内存还给 ComfyUI
+function Invoke-UnloadAll($req, $res) {
+    $freed = New-Object System.Collections.Generic.List[string]
+    $llama = @(Get-Process 'llama-server' -ErrorAction SilentlyContinue).Count
+    $hadWhisper = [bool]($script:WhisperProc -and -not $script:WhisperProc.HasExited)
+    $hadTts = $false
+    try { $null = Invoke-RestMethod -Uri "http://127.0.0.1:$($script:TtsPort)/health" -TimeoutSec 1; $hadTts = $true } catch { }
+
+    try { Stop-VisionServer } catch { }
+    try { Stop-H3Server } catch { }
+    try { Stop-WhisperServer } catch { }
+    try {
+        $null = Invoke-RestMethod -Uri "http://127.0.0.1:$($script:TtsPort)/unload" -Method Post -Body '{}' -ContentType 'application/json' -TimeoutSec 3
+    }
+    catch { }
+
+    if ($llama -gt 0) { $freed.Add('本地模型进程 ×' + $llama) }
+    if ($hadWhisper) { $freed.Add('语音识别') }
+    if ($hadTts) { $freed.Add('配音 TTS') }
+    if ($llama -eq 0 -and -not $hadWhisper -and -not $hadTts) { $freed.Add('本来就没加载') }
+
+    $left = @(Get-Process 'llama-server' -ErrorAction SilentlyContinue)
+    if ($left.Count -gt 0) {
+        $left | Stop-Process -Force -ErrorAction SilentlyContinue
+        $freed.Add('清掉残留 ×' + $left.Count)
+    }
+    # 转写/分人的 python 是一次性任务，跑完自己退，这里不碰，免得把正在跑的那条掐断
+    $script:H3RunningModel = ''
+    $script:H3RunningCtx = 0
+    Start-Sleep -Milliseconds 800
+    $vram = ''
+    try {
+        $sn = & nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1
+        if ($sn) { $vram = (($sn -replace '\s', '') -replace ',', '/') }
+    }
+    catch { }
+    $txt = $freed -join ' / '
+    $line = '[卸载] ' + $txt
+    if ($vram) { $line += '，当前显存 ' + $vram + ' MiB' }
+    Write-Host $line -ForegroundColor Cyan
+    Send-Json $res @{ ok = $true; freed = @($freed); vram = $vram; msg = $txt }
+}
+
 function Invoke-VoiceRef($req, $res) {
     $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
     $body = $reader.ReadToEnd(); $reader.Close()
@@ -594,10 +846,19 @@ function Invoke-VoiceRef($req, $res) {
     $media = Find-Media $payload.id
     if (-not $media) { Send-Json $res @{ ok = $false; error = '找不到视频，请重新上传' } 404; return }
 
-    if (-not (Test-Path -LiteralPath $script:VoicesDir)) { New-Item -ItemType Directory -Force -Path $script:VoicesDir | Out-Null }
     $name = if ($payload.name) { [string]$payload.name } else { '参考人声' }
     $name = ($name -replace '[\\/:*?"<>|]', '_')
-    $outPath = Join-Path $script:VoicesDir ($name + '.wav')
+    $preview = [bool]$payload.preview
+    $spkTag = if ($null -ne $payload.speaker -and [int]$payload.speaker -ge 0) { 's' + [int]$payload.speaker } else { 'all' }
+    $key = 'ref_' + (([string]$payload.id) -replace '[^A-Za-z0-9]', '') + '_' + $spkTag
+    $outPath = ''
+    if ($preview) {
+        if (-not (Test-Path -LiteralPath $script:VPreviewDir)) { New-Item -ItemType Directory -Force -Path $script:VPreviewDir | Out-Null }
+        $outPath = Join-Path $script:VPreviewDir ($key + '.wav')
+    } else {
+        if (-not (Test-Path -LiteralPath $script:VoicesDir)) { New-Item -ItemType Directory -Force -Path $script:VoicesDir | Out-Null }
+        $outPath = Join-Path $script:VoicesDir ($name + '.wav')
+    }
 
     $pyArgs = @($script:VoiceSepScript, '--input', $media.FullName, '--out', $outPath)
     if ($payload.segments) {
@@ -634,7 +895,17 @@ function Invoke-VoiceRef($req, $res) {
         return
     }
     try { $m = $line | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '无法解析提取结果' } 500; return }
-    if ($m.ok) { Write-Host ('[人声] 完成 ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + 's') }
+    if ($m.ok) {
+        Write-Host ('[人声] 完成 ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + 's')
+        $m | Add-Member -NotePropertyName preview -NotePropertyValue $preview -Force
+        if ($preview) {
+            $m | Add-Member -NotePropertyName key -NotePropertyValue $key -Force
+            $m | Add-Member -NotePropertyName url -NotePropertyValue ('/vpreview/' + $key + '.wav') -Force
+        } else {
+            $m | Add-Member -NotePropertyName name -NotePropertyValue $name -Force
+            $m | Add-Member -NotePropertyName url -NotePropertyValue ('/voices/' + [Uri]::EscapeDataString($name + '.wav')) -Force
+        }
+    }
     Send-Json $res $m
 }
 
@@ -772,6 +1043,204 @@ function Invoke-VoiceCut($req, $res) {
     Send-Json $res $m
 }
 
+# 一键提取男声 / 女声：分离人声 → 按音高分性别 → 挑该性别的片段拼成 ≤14 秒参考
+function Invoke-VoiceSex($req, $res) {
+    $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $body = $reader.ReadToEnd(); $reader.Close()
+    try { $payload = $body | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '请求格式错误' } 400; return }
+
+    $sex = [string]$payload.sex
+    if ($sex -ne 'male' -and $sex -ne 'female') { Send-Json $res @{ ok = $false; error = 'sex 要 male 或 female' } 400; return }
+    $label = if ($sex -eq 'male') { '男声' } else { '女声' }
+
+    $media = Find-Media ([string]$payload.id)
+    if (-not $media) { Send-Json $res @{ ok = $false; error = '先导入视频或音频' } 400; return }
+    if (-not (Test-Path -LiteralPath $script:TtsPython)) { Send-Json $res @{ ok = $false; error = '没找到 ComfyUI 的 Python，跑不了人声分离' } 500; return }
+
+    $dir = Join-Path $script:DropDir ('sex_' + $media.BaseName)
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $voc = Join-Path $dir 'vocals.wav'
+    $cache = Join-Path $dir 'analyze.json'
+    $info = $null
+
+    if (Test-Path -LiteralPath $cache) {
+        try { $info = [IO.File]::ReadAllText($cache, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { $info = $null }
+    }
+    if ($null -eq $info -or -not (Test-Path -LiteralPath $voc)) {
+        $stdFile = Join-Path $dir 'analyze.out'
+        $errFile = Join-Path $dir 'analyze.err'
+        $pyArgs = @($script:DropScript, 'analyze', '--input', $media.FullName, '--work', $dir)
+        Write-Host ('[人声] ' + $label + '：分离中 ' + $media.Name)
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        Start-Process -FilePath $script:TtsPython -ArgumentList $pyArgs -NoNewWindow -Wait -RedirectStandardOutput $stdFile -RedirectStandardError $errFile | Out-Null
+        $sw.Stop()
+        $raw = if (Test-Path -LiteralPath $stdFile) { [IO.File]::ReadAllText($stdFile, [Text.Encoding]::UTF8) } else { '' }
+        $line = ''
+        foreach ($l in ($raw -split "`r?`n")) { if ($l.Trim().StartsWith('{"ok"')) { $line = $l.Trim() } }
+        if (-not $line) {
+            $err = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile, [Text.Encoding]::UTF8) } else { '' }
+            $tail = if ($err.Length -gt 300) { $err.Substring($err.Length - 300) } else { $err }
+            Send-Json $res @{ ok = $false; error = ('分离失败：' + $tail) } 500
+            return
+        }
+        try { $info = $line | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '无法解析分离结果' } 500; return }
+        if (-not $info.ok) { Send-Json $res $info; return }
+        try { [IO.File]::WriteAllText($cache, $line, (New-Object Text.UTF8Encoding($false))) } catch { }
+        Write-Host ('[人声] 分离完 ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + 's · 候选 ' + @($info.segments).Count + ' 段')
+    }
+
+    $pool = @($info.segments) | Where-Object { $_ -and ([string]$_.gender) -eq $sex }
+    if (-not $pool.Count) {
+        $other = if ($sex -eq 'male') { '女声' } else { '男声' }
+        Send-Json $res @{ ok = $false; error = ('这条里没听出' + $label + '，只有' + $other + '，或者声音太杂分不出来') } 400
+        return
+    }
+
+    # 按打分从高到低挑，总长不超过 14 秒（cut 的上限是 15）
+    $order = @($pool | Sort-Object -Property @{ Expression = { [double]$_.score } } -Descending)
+    $use = @()
+    $acc = 0.0
+    foreach ($c in $order) {
+        $d = [double]$c.dur
+        if ($acc + $d -gt 14.0 -and $use.Count -ge 1) { continue }
+        $use += $c
+        $acc += $d
+        if ($acc -ge 14.0) { break }
+    }
+    $use = @($use | Sort-Object -Property @{ Expression = { [double]$_.start } })
+
+    $want = if ($payload.name) { ([string]$payload.name).Trim() } else { '' }
+    if ($want) { $want = $label + '_' + $want } else { $want = $label + '参考' }
+    $name = ($want -replace '[\\/:*?"<>|]', '_').Trim()
+    if ($name.Length -gt 40) { $name = $name.Substring(0, 40) }
+
+    $preview = [bool]$payload.preview
+    $key = 'sex_' + (($media.BaseName) -replace '[^A-Za-z0-9]', '') + '_' + $sex
+    if ($preview) {
+        if (-not (Test-Path -LiteralPath $script:VPreviewDir)) { New-Item -ItemType Directory -Force -Path $script:VPreviewDir | Out-Null }
+        $out = Join-Path $script:VPreviewDir ($key + '.wav')
+    } else {
+        if (-not (Test-Path -LiteralPath $script:VoicesDir)) { New-Item -ItemType Directory -Force -Path $script:VoicesDir | Out-Null }
+        $base = $name
+        $n = 1
+        while (Test-Path -LiteralPath (Join-Path $script:VoicesDir ($name + '.wav'))) { $n++; $name = $base + '_' + $n }
+        $out = Join-Path $script:VoicesDir ($name + '.wav')
+    }
+
+    $parts = @()
+    foreach ($c in $use) { $parts += ((([double]$c.start).ToString('0.###', $Inv)) + '-' + (([double]$c.end).ToString('0.###', $Inv))) }
+    $cutArgs = @($script:DropScript, 'cut', '--vocals', $voc, '--out', $out, '--parts', ($parts -join ','))
+    $stdFile = Join-Path $dir ('cut_' + $sex + '.out')
+    $errFile = Join-Path $dir ('cut_' + $sex + '.err')
+    Start-Process -FilePath $script:TtsPython -ArgumentList $cutArgs -NoNewWindow -Wait -RedirectStandardOutput $stdFile -RedirectStandardError $errFile | Out-Null
+
+    $raw2 = if (Test-Path -LiteralPath $stdFile) { [IO.File]::ReadAllText($stdFile, [Text.Encoding]::UTF8) } else { '' }
+    $line2 = ''
+    foreach ($l in ($raw2 -split "`r?`n")) { if ($l.Trim().StartsWith('{"ok"')) { $line2 = $l.Trim() } }
+    if (-not $line2) {
+        $err = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile, [Text.Encoding]::UTF8) } else { '' }
+        $tail = if ($err.Length -gt 300) { $err.Substring($err.Length - 300) } else { $err }
+        Send-Json $res @{ ok = $false; error = ('裁不出来：' + $tail) } 500
+        return
+    }
+    try { $m = $line2 | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '无法解析裁切结果' } 500; return }
+    if ($m.ok) {
+        $m | Add-Member -NotePropertyName sex -NotePropertyValue $sex -Force
+        $m | Add-Member -NotePropertyName segs -NotePropertyValue $use.Count -Force
+        $m | Add-Member -NotePropertyName preview -NotePropertyValue $preview -Force
+        if ($preview) {
+            $m | Add-Member -NotePropertyName key -NotePropertyValue $key -Force
+            $m | Add-Member -NotePropertyName url -NotePropertyValue ('/vpreview/' + $key + '.wav') -Force
+            Write-Host ('[人声] 试听件 ' + $label + '  ' + $m.sec + 's · ' + $use.Count + ' 段')
+        } else {
+            $m | Add-Member -NotePropertyName name -NotePropertyValue $name -Force
+            $m | Add-Member -NotePropertyName url -NotePropertyValue ('/voices/' + [Uri]::EscapeDataString($name + '.wav')) -Force
+            Write-Host ('[人声] 存好 ' + $name + '.wav  ' + $m.sec + 's · ' + $use.Count + ' 段')
+        }
+    }
+    Send-Json $res $m
+}
+
+# 试听满意的再存进 output\voices
+function Invoke-VoiceSave($req, $res) {
+    $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $body = $reader.ReadToEnd(); $reader.Close()
+    try { $payload = $body | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '请求格式错误' } 400; return }
+
+    $key = ([string]$payload.key) -replace '[^A-Za-z0-9_]', ''
+    if (-not $key) { Send-Json $res @{ ok = $false; error = '缺少试听编号，重新提取一次' } 400; return }
+    $src = Join-Path $script:VPreviewDir ($key + '.wav')
+    if (-not (Test-Path -LiteralPath $src)) { Send-Json $res @{ ok = $false; error = '这段试听已经过期，重新提取一次' } 404; return }
+
+    $name = if ($payload.name) { ([string]$payload.name).Trim() } else { '参考人声' }
+    $name = ($name -replace '[\\/:*?"<>|]', '_').Trim()
+    if (-not $name) { $name = '参考人声' }
+    if ($name.Length -gt 40) { $name = $name.Substring(0, 40) }
+    if (-not (Test-Path -LiteralPath $script:VoicesDir)) { New-Item -ItemType Directory -Force -Path $script:VoicesDir | Out-Null }
+    $base = $name
+    $n = 1
+    while (Test-Path -LiteralPath (Join-Path $script:VoicesDir ($name + '.wav'))) { $n++; $name = $base + '_' + $n }
+    $out = Join-Path $script:VoicesDir ($name + '.wav')
+    Copy-Item -LiteralPath $src -Destination $out -Force
+
+    $sec = 0.0
+    try { $sec = [math]::Round(((Get-Item -LiteralPath $out).Length - 44) / 88200.0, 1) } catch { }
+    Write-Host ('[人声] 存好 ' + $name + '.wav  ' + $sec + 's')
+    Send-Json $res @{ ok = $true; name = $name; sec = $sec; path = $out; url = ('/voices/' + [Uri]::EscapeDataString($name + '.wav')) }
+}
+
+# 拖进来的音频直接转成参考人声：统一 44.1k 单声道 wav，最长取前 20 秒
+function Invoke-VoiceImport($req, $res) {
+    $name = $req.QueryString['name']
+    if ([string]::IsNullOrWhiteSpace($name)) { $name = 'imported.wav' }
+    try { $name = [Uri]::UnescapeDataString($name) } catch { }
+    $ext = [IO.Path]::GetExtension($name)
+    if ([string]::IsNullOrWhiteSpace($ext)) { $ext = '.wav' }
+    $ext = ($ext -replace '[^A-Za-z0-9.]', '').ToLower()
+    $base = [IO.Path]::GetFileNameWithoutExtension($name)
+    $base = ($base -replace '[\\/:*?"<>|]', '_').Trim()
+    if (-not $base) { $base = '导入人声' }
+    if ($base.Length -gt 40) { $base = $base.Substring(0, 40) }
+
+    $tmp = Join-Path $TempDir ('vimp_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + $ext)
+    $fs = [IO.File]::Create($tmp)
+    try { $req.InputStream.CopyTo($fs) } finally { $fs.Close() }
+    $fi = Get-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
+    if (-not $fi -or $fi.Length -lt 2048) {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        Send-Json $res @{ ok = $false; error = '这个音频太小了，可能没内容' } 400
+        return
+    }
+    if (-not $script:FFMPEG) {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        Send-Json $res @{ ok = $false; error = '没找到 ffmpeg，导不了声音' } 500
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $script:VoicesDir)) { New-Item -ItemType Directory -Force -Path $script:VoicesDir | Out-Null }
+    $n = 1
+    $pick = $base
+    while (Test-Path -LiteralPath (Join-Path $script:VoicesDir ($pick + '.wav'))) { $n++; $pick = $base + '_' + $n }
+    $out = Join-Path $script:VoicesDir ($pick + '.wav')
+
+    $errFile = Join-Path $TempDir 'vimp.err'
+    $nullFile = Join-Path $TempDir 'vimp.out'
+    foreach ($f in @($errFile, $nullFile)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $tmp, '-vn', '-ac', '1', '-ar', '44100', '-acodec', 'pcm_s16le', '-t', '20', $out)
+    try { Start-Process -FilePath $script:FFMPEG -ArgumentList $ffArgs -NoNewWindow -Wait -RedirectStandardOutput $nullFile -RedirectStandardError $errFile | Out-Null } catch { }
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+
+    if (-not (Test-Path -LiteralPath $out)) {
+        $err = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile, [Text.Encoding]::UTF8) } else { '' }
+        $tail = if ($err.Length -gt 200) { $err.Substring($err.Length - 200) } else { $err }
+        Send-Json $res @{ ok = $false; error = ('这个音频解不开：' + $tail) } 500
+        return
+    }
+    $sec = [math]::Round(((Get-Item -LiteralPath $out).Length - 44) / 88200.0, 1)
+    Write-Host ('[人声] 导入 ' + $pick + '.wav  ' + $sec + 's')
+    Send-Json $res @{ ok = $true; name = $pick; sec = $sec; url = ('/voices/' + [Uri]::EscapeDataString($pick + '.wav')) }
+}
+
 function Invoke-VoicesList($req, $res) {
     $items = @()
     if (Test-Path -LiteralPath $script:VoicesDir) {
@@ -786,6 +1255,96 @@ $script:VisionPort = 8793
 $script:VisionProc = $null
 $script:LlamaExe = Join-Path $Base 'runtime\llama\llama-server.exe'
 $script:LlmDir = 'D:\ComfyUI_1.3.7\models\LLM'
+
+# ===== 自动发现模型：往下面这些目录里丢新的 .gguf，下拉列表会自动多一条 =====
+# models\ 会递归扫；LlmDir 是 ComfyUI 的 LLM 目录；想加别的目录，往数组里加一行就行
+$script:ModelScanDirs = @(
+    (Join-Path $Base 'models'),
+    $script:LlmDir
+)
+$script:ScanTime = [datetime]::MinValue
+$script:ScanResult = @()
+# 这些词出现在文件名里说明是配套件或图像模型，不当成对话模型
+$script:ScanSkipWords = @('mmproj', 'vae', 'clip', 'text_encoder', 't5xxl', 'lora', 'control', 'ipadapter', 'esrgan', 'upscale', 'embedding', 'unet', 'diffusion')
+
+function Get-AutoModels {
+    if ($script:ScanResult -and ((Get-Date) - $script:ScanTime).TotalSeconds -lt 6) { return $script:ScanResult }
+    $res = @()
+    $seen = @{}
+    foreach ($d in $script:ModelScanDirs) {
+        if (-not (Test-Path -LiteralPath $d)) { continue }
+        $files = @(Get-ChildItem -LiteralPath $d -Recurse -File -Filter *.gguf -ErrorAction SilentlyContinue)
+        if ($files.Count -eq 0) { continue }
+        $mmprojs = @($files | Where-Object { $_.Name -like '*mmproj*' })
+        foreach ($f in ($files | Where-Object { $_.Name -notlike '*mmproj*' })) {
+            $low = $f.Name.ToLower()
+            $skip = $false
+            foreach ($w in $script:ScanSkipWords) { if ($low -like "*$w*") { $skip = $true; break } }
+            if ($skip) { continue }
+            if ($f.Length -lt 700MB) { continue }
+            if ($seen.ContainsKey($f.FullName)) { continue }
+            $seen[$f.FullName] = 1
+
+            # 配视觉模块：同目录唯一就直接用，多个就挑文件名跟主模型最像的
+            $mp = ''
+            $same = @($mmprojs | Where-Object { $_.DirectoryName -eq $f.DirectoryName })
+            if ($same.Count -eq 1) { $mp = $same[0].FullName }
+            elseif ($same.Count -gt 1) {
+                $best = -1
+                $a = [IO.Path]::GetFileNameWithoutExtension($f.Name).ToLower()
+                foreach ($c in $same) {
+                    $b = [IO.Path]::GetFileNameWithoutExtension($c.Name).ToLower()
+                    $n = 0; $lim = [Math]::Min($a.Length, $b.Length)
+                    while ($n -lt $lim -and $a[$n] -eq $b[$n]) { $n++ }
+                    if ($n -gt $best) { $best = $n; $mp = $c.FullName }
+                }
+            }
+
+            $gb = [math]::Round($f.Length / 1GB, 1)
+            $note = "自动发现：$($f.FullName)（$gb GB）。"
+            if ($mp) { $note += '同目录有视觉模块，能识图。' } else { $note += '没有 mmproj，只能写字、不能识图。' }
+            $note += '速度显存没实测过，先拿一小段试。'
+            $id = 'auto_' + ($low -replace '\.gguf$', '' -replace '[^a-z0-9]+', '_')
+            if ($id.Length -gt 48) { $id = $id.Substring(0, 48) }
+            $nm = [IO.Path]::GetFileNameWithoutExtension($f.Name)
+            if ($nm.Length -gt 30) { $nm = $nm.Substring(0, 30) + '…' }
+            $res += [pscustomobject]@{
+                id = $id
+                name = $nm
+                tag = '自动发现'
+                fit = '◇ 自动发现（未实测）'
+                note = $note
+                model = $f.FullName
+                mmproj = $mp
+                think = $true; ctx = 12288; auto = $true
+            }
+        }
+    }
+    $script:ScanResult = $res
+    $script:ScanTime = Get-Date
+    return $res
+}
+
+function Get-VisionList {
+    $list = @()
+    foreach ($m in $script:VisionCatalog) { $list += $m }
+    foreach ($a in (Get-AutoModels)) {
+        if (-not $a.mmproj) { continue }
+        if ($list | Where-Object { $_.model -eq $a.model }) { continue }
+        $list += $a
+    }
+    return $list
+}
+
+function Get-H3List {
+    $list = @()
+    foreach ($m in $script:H3Catalog) { $list += $m }
+    foreach ($a in (Get-AutoModels)) {
+        if ($list | Where-Object { $_.model -eq $a.model }) { continue }
+        $list += $a
+    }
+    return $list
+}
 
 # 画面模型清单。think = 该模型是思考型，请求时要关掉思考，否则 token 全花在自问自答上
 $script:VisionCatalog = @(
@@ -816,6 +1375,15 @@ $script:VisionCatalog = @(
         model = (Join-Path $script:LlmDir 'Gemma-4-E4B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf')
         mmproj = (Join-Path $script:LlmDir 'mmproj-Gemma-4-E4B-Uncensored-HauhauCS-Aggressive-f16.gguf')
         think = $true
+    },
+    [pscustomobject]@{
+        id = 'ref2va9b'; name = 'Ref2VA-9B'; tag = '最准 · 很慢'
+        note = '你本机 D:\下载\9B 那个：7.2G 权重 + 0.6G 视觉模块。画面判断最细，但一条镜头要 20-30 秒，一分钟的片子二三十段就得十几分钟，显存贴满 8G。只在成片要拿去交付时才用，用前先关 ComfyUI。'
+        model = 'D:\下载\9B\app\ref2va-9b-Q6_K.gguf'
+        mmproj = 'D:\下载\9B\app\mmproj-ref2va-9b-Q8_0.gguf'
+        exe = 'D:\下载\9B\app\llama-server.exe'
+        workdir = 'D:\下载\9B\app'
+        think = $true; bare = $true
     }
 )
 
@@ -823,10 +1391,13 @@ $script:VisionModelId = 'qwen25vl7b'
 $script:VisionModel = ''
 $script:VisionMmproj = ''
 $script:VisionThink = $false
+$script:VisionExe = $script:LlamaExe
+$script:VisionWorkDir = (Join-Path $Base 'runtime\llama')
+$script:VisionBare = $false
 $script:CfgFile = Join-Path $Base 'config.json'
 
 function Get-VisionEntry([string]$id) {
-    foreach ($m in $script:VisionCatalog) { if ($m.id -eq $id) { return $m } }
+    foreach ($m in (Get-VisionList)) { if ($m.id -eq $id) { return $m } }
     return $null
 }
 
@@ -839,16 +1410,21 @@ function Save-AppConfig {
 }
 
 function Resolve-VisionModel {
-    $e = Get-VisionEntry $script:VisionModelId
-    if (-not $e) { $e = $script:VisionCatalog[0]; $script:VisionModelId = $e.id }
+    $all = @(Get-VisionList)
+    $e = $null
+    foreach ($m in $all) { if ($m.id -eq $script:VisionModelId) { $e = $m; break } }
+    if (-not $e) { $e = $all[0]; $script:VisionModelId = $e.id }
     if (-not ((Test-Path -LiteralPath $e.model) -and (Test-Path -LiteralPath $e.mmproj))) {
-        foreach ($c in $script:VisionCatalog) {
+        foreach ($c in $all) {
             if ((Test-Path -LiteralPath $c.model) -and (Test-Path -LiteralPath $c.mmproj)) { $e = $c; $script:VisionModelId = $c.id; break }
         }
     }
     $script:VisionModel = $e.model
     $script:VisionMmproj = $e.mmproj
     $script:VisionThink = [bool]$e.think
+    $script:VisionExe = if ($e.exe) { [string]$e.exe } else { $script:LlamaExe }
+    $script:VisionWorkDir = if ($e.workdir) { [string]$e.workdir } else { (Join-Path $Base 'runtime\llama') }
+    $script:VisionBare = [bool]$e.bare
     return $e
 }
 
@@ -878,7 +1454,9 @@ function Stop-VisionServer {
 }
 
 function Start-VisionServer {
-    if (-not (Test-Path -LiteralPath $script:LlamaExe)) { return 'noexe' }
+    $exe = if ($script:VisionExe) { $script:VisionExe } else { $script:LlamaExe }
+    $wd = if ($script:VisionWorkDir) { $script:VisionWorkDir } else { (Join-Path $Base 'runtime\llama') }
+    if (-not (Test-Path -LiteralPath $exe)) { return 'noexe' }
     if (-not (Test-Path -LiteralPath $script:VisionModel)) { return 'nomodel' }
     if (-not (Test-Path -LiteralPath $script:VisionMmproj)) { return 'nommproj' }
 
@@ -889,17 +1467,23 @@ function Start-VisionServer {
     $outLog = Join-Path $TempDir 'vision.log'
     $errLog = Join-Path $TempDir 'vision.err.log'
     Write-Host '[画面] 启动视觉模型（首次加载约 15 秒，第一张图还要编译约 30 秒）…'
+    $argList = @(
+        '-m', $script:VisionModel,
+        '--mmproj', $script:VisionMmproj,
+        '--host', '127.0.0.1', '--port', "$($script:VisionPort)",
+        '-ngl', '99', '-c', '4096', '-np', '1',
+        '--no-warmup', '-t', '6'
+    )
+    if ($script:VisionBare) {
+        $argList += @('-fa', 'on')
+    }
+    else {
+        $argList += @('--image-min-tokens', '320', '--image-max-tokens', '640')
+    }
     try {
-        $script:VisionProc = Start-Process -FilePath $script:LlamaExe `
-            -ArgumentList @(
-                '-m', $script:VisionModel,
-                '--mmproj', $script:VisionMmproj,
-                '--host', '127.0.0.1', '--port', "$($script:VisionPort)",
-                '-ngl', '99', '-c', '4096', '-np', '1',
-                '--image-min-tokens', '320', '--image-max-tokens', '640',
-                '--no-warmup', '-t', '6'
-            ) `
-            -WorkingDirectory (Join-Path $Base 'runtime\llama') `
+        $script:VisionProc = Start-Process -FilePath $exe `
+            -ArgumentList $argList `
+            -WorkingDirectory $wd `
             -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput $outLog -RedirectStandardError $errLog
     }
@@ -1294,7 +1878,7 @@ $script:H3Catalog = @(
 )
 
 function Get-H3Entry([string]$id) {
-    foreach ($m in $script:H3Catalog) { if ($m.id -eq $id) { return $m } }
+    foreach ($m in (Get-H3List)) { if ($m.id -eq $id) { return $m } }
     return $null
 }
 
@@ -1337,11 +1921,13 @@ function Get-GuideEntry([string]$id) {
 }
 
 function Resolve-H3Model {
-    $e = Get-H3Entry $script:H3ModelId
-    if (-not $e) { $e = $script:H3Catalog[0]; $script:H3ModelId = $e.id }
-    if (-not ((Test-Path -LiteralPath $e.model) -and (Test-Path -LiteralPath $e.mmproj))) {
-        foreach ($c in $script:H3Catalog) {
-            if ((Test-Path -LiteralPath $c.model) -and (Test-Path -LiteralPath $c.mmproj)) { $e = $c; $script:H3ModelId = $c.id; break }
+    $all = @(Get-H3List)
+    $e = $null
+    foreach ($m in $all) { if ($m.id -eq $script:H3ModelId) { $e = $m; break } }
+    if (-not $e) { $e = $all[0]; $script:H3ModelId = $e.id }
+    if (-not (Test-Path -LiteralPath $e.model)) {
+        foreach ($c in $all) {
+            if (Test-Path -LiteralPath $c.model) { $e = $c; $script:H3ModelId = $c.id; break }
         }
     }
     $script:H3Model = $e.model
@@ -1375,7 +1961,7 @@ function Stop-H3Server {
 function Start-H3Server {
     if (-not (Test-Path -LiteralPath $script:H3Exe)) { return 'noexe' }
     if (-not (Test-Path -LiteralPath $script:H3Model)) { return 'nomodel' }
-    if (-not (Test-Path -LiteralPath $script:H3Mmproj)) { return 'nommproj' }
+    if ($script:H3Mmproj -and -not (Test-Path -LiteralPath $script:H3Mmproj)) { return 'nommproj' }
 
     if ((Test-H3 3) -and $script:H3RunningModel -eq $script:H3ModelId -and $script:H3RunningCtx -eq $script:H3CtxUse) { return 'ok' }
 
@@ -1386,9 +1972,9 @@ function Start-H3Server {
     $outLog = Join-Path $TempDir 'h3.log'
     $errLog = Join-Path $TempDir 'h3.err.log'
     Write-Host '[H3] 正在加载写作模型（约 15 秒）…'
-    $argList = @(
-        '-m', $script:H3Model,
-        '--mmproj', $script:H3Mmproj,
+    $argList = @('-m', $script:H3Model)
+    if ($script:H3Mmproj) { $argList += @('--mmproj', $script:H3Mmproj) }
+    $argList += @(
         '--host', '127.0.0.1', '--port', "$($script:H3Port)",
         '-ngl', '99', '-c', "$($script:H3CtxUse)", '-np', '1',
         '-ctk', 'q8_0', '-ctv', 'q8_0',
@@ -2276,8 +2862,8 @@ function Invoke-H3Rewrite([string]$orig, $imagePaths, $videoPaths, $audioItems, 
 
 function Invoke-H3Models($req, $res) {
     $list = @()
-    foreach ($m in $script:H3Catalog) {
-        $ok = (Test-Path -LiteralPath $m.model) -and (Test-Path -LiteralPath $m.mmproj)
+    foreach ($m in (Get-H3List)) {
+        $ok = (Test-Path -LiteralPath $m.model) -and ((-not $m.mmproj) -or (Test-Path -LiteralPath $m.mmproj))
         $list += [pscustomobject]@{
             id = $m.id; name = $m.name; fit = $m.fit; note = $m.note
             ctx = $m.ctx; ready = $ok; current = ($m.id -eq $script:H3ModelId)
@@ -2300,7 +2886,7 @@ function Invoke-SetH3Model($req, $res) {
 
     $e = Get-H3Entry ([string]$p.id)
     if (-not $e) { Send-Json $res @{ ok = $false; error = '没有这个模型' } 400; return }
-    if (-not ((Test-Path -LiteralPath $e.model) -and (Test-Path -LiteralPath $e.mmproj))) {
+    if (-not ((Test-Path -LiteralPath $e.model) -and ((-not $e.mmproj) -or (Test-Path -LiteralPath $e.mmproj)))) {
         Send-Json $res @{ ok = $false; error = ('模型文件缺失：' + (Split-Path $e.model -Leaf)) } 400
         return
     }
@@ -2828,6 +3414,100 @@ function Invoke-ImgPrompt($req, $res) {
         model = $script:H3ModelId; seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
         promptTokens = $r.prompt; completionTokens = $r.completion
         ratio = $ratioHint
+    }
+}
+
+# 多图组合 → 专业提示词（图1脸 + 图2衣服 + 图3场景 这类）
+function Invoke-MultiPrompt($req, $res) {
+    $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $body = $reader.ReadToEnd(); $reader.Close()
+    try { $p = $body | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '请求格式错误' } 400; return }
+
+    $desc = [string]$p.desc
+    if ([string]::IsNullOrWhiteSpace($desc)) { Send-Json $res @{ ok = $false; error = '先写一句你要怎么组合这些图' } 400; return }
+    if ($desc.Length -gt 2000) { $desc = $desc.Substring(0, 2000) }
+    $n = 1
+    try { if ($p.count) { $n = [int]$p.count } } catch { }
+    if ($n -lt 1) { $n = 1 }
+    if ($n -gt 9) { $n = 9 }
+    $level = if ($p.level) { [string]$p.level } else { 'medium' }
+
+    $st = Start-H3Server
+    if ($st -ne 'ok') {
+        $msg = switch ($st) {
+            'noexe' { '写作模型运行时没装好，请确认 runtime\llama 目录里有 llama-server.exe' }
+            'nomodel' { '写作模型文件缺失，请到提示词面板换一个模型' }
+            'nommproj' { '写作模型的图像模块缺失（mmproj 文件）' }
+            'exit' { '写作模型启动后立刻退出，多半是显存不够。先关掉 ComfyUI 再试' }
+            'timeout' { '写作模型加载超时，可能显存不足' }
+            default { '写作模型启动失败' }
+        }
+        Send-Json $res @{ ok = $false; error = $msg } 500
+        return
+    }
+
+    $settings = @'
+你是 AI 漫剧剧组的资产图提示词指导。产出的提示词要能直接喂给主流生图和图生图平台：本地 Qwen-Image（千问）、GPT 系列图像模型、即梦 / Seedream、Midjourney、SD 等，所以只写平台无关的自然语言。
+用户会拖进若干张参考图（编号 图1…图9），用大白话说怎么组合，例如"图1的脸配图2的身体""图1穿着图2的衣服""图1图2的人物在图3的场景里喝咖啡"。
+你要把这句话写成一段专业提示词，并写清每张图负责什么。
+
+只输出两段，两段之间空一行，不要标题、不要 markdown 符号、不要 emoji、不要解释你做了什么。
+
+第一段 提示词正文：300 到 380 个汉字，一段连续的散文，不换行。
+1 开头用"面部特征来自图1""身形与体态沿图2""服装取自图3"这种句式把来源绑死；用户没提到的图不要硬塞。
+2 光说来源不够：每张图带来的关键特征必须再用文字落实一遍（发色、脸型、布料质感、房间陈设），这样只支持单图的平台也能照着出。
+3 主体数量、朝向、站姿坐姿、在画面里的位置写死；谁和谁什么关系、手在做什么、视线看哪里写清。
+4 光写方向、软硬和明暗比；材质写到触感；最后给三色色板并写占比，占比用"约 60%"这种百分数，禁止写"六成""大半"。
+5 只写正面描述，不出现"不要""避免""没有"；不新增用户没提的道具、配饰、纹身、天气、地点。
+6 景别只给一个，并且和主体句对得上；全身就写全身，别又写面部大特写。
+7 不写任何平台参数：--ar、--v、<lora:>、步数、CFG 一律不出现；也不写 8k、超清、杰作、大师之作、HDR。
+
+第二段 参考图用法：每张用到的图一行，格式"图N：提供什么 → 多图平台怎么挂（当底图 / 当参考图 / 只取局部）"。最后单独加一行"只支持单图的平台：用图X，其余特征按正文文字走"，X 选信息量最大的那张，一般是有脸的那张。
+'@
+
+    $lv = switch ($level) {
+        'light' { '轻：保留用户原话的措辞和意图，只把含糊的地方写实。' }
+        'heavy' { '重：可以按你的判断重写，只要主体身份和组合关系不变。' }
+        default { '中：按用户原意补足光、材质、色板，删掉互相打架的词。' }
+    }
+
+    $dirs = @()
+    if ($p.dirs) { $dirs = @($p.dirs | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
+    $dirText = if ($dirs.Count) { ($dirs -join '、') } else { '（没指定，按你判断补最缺的）' }
+
+    $user = "我上传了 $n 张参考图。我的需求：`n$desc`n`n要补强的方面：$dirText`n" + $lv
+    $prev = [string]$p.prev
+    if ($prev -and $prev.Trim()) {
+        if ($prev.Length -gt 1200) { $prev = $prev.Substring(0, 1200) }
+        $user += "`n`n上一版提示词（在它基础上改，保住图和图的绑定关系，别整体重写）：`n" + $prev
+    }
+    $user += "`n只输出那两段。"
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    try { $r = Invoke-H3Chat $settings $user 1200 0.6 }
+    catch { Send-Json $res @{ ok = $false; error = ('生成失败：' + $_.Exception.Message) } 500; return }
+    $sw.Stop()
+
+    $txt = [string]$r.text
+    $txt = $txt -replace '(?m)^```[a-z]*\s*$', '' -replace '```', ''
+    $txt = $txt.Trim()
+    if (-not $txt) { Send-Json $res @{ ok = $false; error = '模型没有返回内容' } 500; return }
+
+    # 模型爱写"约占四成"，统一换成百分数
+    $pct = @{ '一' = 10; '二' = 20; '三' = 30; '四' = 40; '五' = 50; '六' = 60; '七' = 70; '八' = 80; '九' = 90 }
+    foreach ($k in $pct.Keys) {
+        $v = [string]$pct[$k]
+        $txt = $txt -replace ('约占' + $k + '成'), ('约占 ' + $v + '%')
+        $txt = $txt -replace ($k + '成'), ($v + '%')
+    }
+
+    # 模型爱把"图2：…"挤在同一行，拆成一行一张
+    $txt = $txt -replace '；\s*图\s*(\d+)\s*[：:]', "`n图`$1："
+    $txt = $txt -replace '(?<!\n)\s*只支持单图的平台', "`n只支持单图的平台"
+
+    Send-Json $res @{
+        ok = $true; text = $txt; count = $n
+        model = $script:H3ModelId; seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+        promptTokens = $r.prompt; completionTokens = $r.completion
     }
 }
 
@@ -3622,6 +4302,91 @@ function Invoke-FightPlan($req, $res) {
     }
 }
 
+# ---------- 会话历史：刷新、关窗口、重启都不丢 ----------
+$script:SessionDir = Join-Path $Work 'sessions'
+if (-not (Test-Path -LiteralPath $script:SessionDir)) { New-Item -ItemType Directory -Force -Path $script:SessionDir | Out-Null }
+
+function Get-SessionEntry($file) {
+    try {
+        $j = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+        $shots = @($j.shots)
+        $segs = @($j.segments)
+        $tm = ''
+        if ($j.t) {
+            try { $tm = ([DateTimeOffset]::FromUnixTimeMilliseconds([long]$j.t)).ToLocalTime().ToString('MM-dd HH:mm') } catch { $tm = '' }
+        }
+        return [pscustomobject]@{
+            id    = [IO.Path]::GetFileNameWithoutExtension($file)
+            name  = [string]$j.name
+            t     = [long]$j.t
+            time  = $tm
+            shots = $shots.Count
+            lines = $segs.Count
+            dur   = [double]$j.duration
+            cover = $(if ($shots.Count -gt 0) { [string]$shots[0].frame } else { '' })
+        }
+    } catch {
+        return $null
+    }
+}
+
+function Get-SessionList {
+    $out = @()
+    $files = Get-ChildItem -LiteralPath $script:SessionDir -Filter *.json -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending
+    foreach ($f in $files) {
+        $it = Get-SessionEntry $f.FullName
+        if ($it) { $out += $it }
+        if ($out.Count -ge 10) { break }
+    }
+    return $out
+}
+
+function Invoke-SessionSave($req, $res) {
+    $reader = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $body = $reader.ReadToEnd(); $reader.Close()
+    if (-not $body.Trim()) { Send-Json $res @{ ok = $false; error = '没有内容' } 400; return }
+    try { $p = $body | ConvertFrom-Json } catch { Send-Json $res @{ ok = $false; error = '请求格式错误' } 400; return }
+    if ((@($p.shots).Count -eq 0) -and (@($p.segments).Count -eq 0)) {
+        Send-Json $res @{ ok = $false; error = '还没有结果可存' } 400; return
+    }
+    $id = [string]$p.id
+    if (-not $id -or ($id -notmatch '^[A-Za-z0-9\-_]+$')) {
+        $id = [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + (Get-Random -Minimum 100 -Maximum 999)
+    }
+    $file = Join-Path $script:SessionDir ($id + '.json')
+    $enc = New-Object Text.UTF8Encoding($false)
+    $inner = $body.TrimStart()
+    if ($inner.StartsWith('{')) { $inner = $inner.Substring(1).TrimStart() }
+    [IO.File]::WriteAllText($file, ('{"id":"' + $id + '",' + $inner), $enc)
+    $old = Get-ChildItem -LiteralPath $script:SessionDir -Filter *.json -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -Skip 10
+    foreach ($f in $old) { try { Remove-Item -LiteralPath $f.FullName -Force } catch { } }
+    Send-Json $res @{ ok = $true; id = $id }
+}
+
+function Invoke-SessionGet($req, $res) {
+    $id = [string]$req.QueryString['id']
+    if (-not $id -or ($id -notmatch '^[A-Za-z0-9\-_]+$')) { Send-Json $res @{ ok = $false; error = '缺 id' } 400; return }
+    $file = Join-Path $script:SessionDir ($id + '.json')
+    if (-not (Test-Path -LiteralPath $file)) { Send-Json $res @{ ok = $false; error = '这条记录不在了' } 404; return }
+    $txt = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8).TrimStart()
+    if ($txt.StartsWith('{')) { $txt = $txt.Substring(1).TrimStart() }
+    $txt = '{"ok":true,' + $txt
+    $raw = [Text.Encoding]::UTF8.GetBytes($txt)
+    $res.ContentType = 'application/json; charset=utf-8'
+    $res.ContentLength64 = $raw.Length
+    try { $res.OutputStream.Write($raw, 0, $raw.Length) } catch { }
+}
+
+function Invoke-SessionDelete($req, $res) {
+    $id = [string]$req.QueryString['id']
+    if (-not $id -or ($id -notmatch '^[A-Za-z0-9\-_]+$')) { Send-Json $res @{ ok = $false; error = '缺 id' } 400; return }
+    $file = Join-Path $script:SessionDir ($id + '.json')
+    if (Test-Path -LiteralPath $file) { try { Remove-Item -LiteralPath $file -Force } catch { } }
+    Send-Json $res @{ ok = $true }
+}
+
 function Invoke-Request($ctx) {
     $req = $ctx.Request
     $res = $ctx.Response
@@ -3634,6 +4399,7 @@ function Invoke-Request($ctx) {
                 $curV = Get-VisionEntry $script:VisionModelId
                 Send-Json $res @{
                     ok = $true; ffmpeg = $script:FFMPEG
+                    version = $script:V2S_VERSION
                     python = [bool]$script:Python
                     model = if ($script:ModelPath) { Split-Path $script:ModelPath -Leaf } else { $null }
                     modelPath = $script:ModelPath
@@ -3645,7 +4411,7 @@ function Invoke-Request($ctx) {
             }
             '/api/models' {
                 $arr = @()
-                foreach ($m in $script:VisionCatalog) {
+                foreach ($m in (Get-VisionList)) {
                     $arr += @{
                         id = $m.id; name = $m.name; tag = $m.tag; note = $m.note
                         exists = [bool]((Test-Path -LiteralPath $m.model) -and (Test-Path -LiteralPath $m.mmproj))
@@ -3654,6 +4420,7 @@ function Invoke-Request($ctx) {
                 Send-Json $res @{ ok = $true; current = $script:VisionModelId; models = $arr }
             }
             '/api/vision-model' { Invoke-SetVisionModel $req $res }
+            '/api/unload-all' { Invoke-UnloadAll $req $res }
             '/api/script-opt' { Invoke-ScriptOpt $req $res }
             '/api/upload' { Invoke-Upload $req $res }
             '/api/analyze' { Invoke-Analyze $req $res }
@@ -3661,10 +4428,18 @@ function Invoke-Request($ctx) {
             '/api/diarize' { Invoke-Diarize $req $res }
             '/api/tts' { Invoke-Tts $req $res }
             '/api/tts-assemble' { Invoke-TtsAssemble $req $res }
+            '/api/tts-keep' { Invoke-TtsKeep $req $res }
+            '/api/tts-list' { Invoke-TtsList $req $res }
+            '/api/dub' { Invoke-Dub $req $res }
+            '/api/dub-auto' { Invoke-DubAuto $req $res }
             '/api/tts-status' { Invoke-TtsStatus $req $res }
+            '/api/tts-load' { Invoke-TtsLoad $req $res }
             '/api/tts-unload' { Invoke-TtsUnload $req $res }
             '/api/voice-ref' { Invoke-VoiceRef $req $res }
             '/api/voice-drop' { Invoke-VoiceDrop $req $res }
+            '/api/voice-sex' { Invoke-VoiceSex $req $res }
+            '/api/voice-save' { Invoke-VoiceSave $req $res }
+            '/api/voice-import' { Invoke-VoiceImport $req $res }
             '/api/voice-cut' { Invoke-VoiceCut $req $res }
             '/api/voices-list' { Invoke-VoicesList $req $res }
             '/api/describe' { Invoke-Describe $req $res }
@@ -3675,9 +4450,14 @@ function Invoke-Request($ctx) {
             '/api/img-upload' { Invoke-ImgUpload $req $res }
             '/api/img-reverse' { Invoke-ImgReverse $req $res }
             '/api/img-prompt' { Invoke-ImgPrompt $req $res }
+            '/api/multi-prompt' { Invoke-MultiPrompt $req $res }
             '/api/h3' { Invoke-H3Prompt $req $res }
             '/api/h3-cn' { Invoke-H3ToCn $req $res }
             '/api/fight-plan' { Invoke-FightPlan $req $res }
+            '/api/session' { Invoke-SessionSave $req $res }
+            '/api/sessions' { Send-Json $res @{ ok = $true; items = @(Get-SessionList) } }
+            '/api/session-get' { Invoke-SessionGet $req $res }
+            '/api/session-del' { Invoke-SessionDelete $req $res }
             '/api/h3-stop' {
                 Stop-H3Server
                 Send-Json $res @{ ok = $true }
@@ -3689,6 +4469,23 @@ function Invoke-Request($ctx) {
                 Send-Json $res @{ ok = $true; killed = $k }
             }
             '/api/open-output' { Start-Process 'explorer.exe' $OutDir; Send-Json $res @{ ok = $true; path = $OutDir } }
+            '/api/open-voices' {
+                if (-not (Test-Path -LiteralPath $script:VoicesDir)) { New-Item -ItemType Directory -Force -Path $script:VoicesDir | Out-Null }
+                Start-Process 'explorer.exe' $script:VoicesDir
+                Send-Json $res @{ ok = $true; path = $script:VoicesDir }
+            }
+            '/api/open-tts' {
+                $d = Join-Path $Base 'work\tts'
+                if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+                Start-Process 'explorer.exe' $d
+                Send-Json $res @{ ok = $true; path = $d }
+            }
+            '/api/open-dub' {
+                $d = Join-Path $Base 'work\dub'
+                if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+                Start-Process 'explorer.exe' $d
+                Send-Json $res @{ ok = $true; path = $d }
+            }
             default {
                 if ($path -match '^/frames/([\w\-.]+)$') {
                     Send-FileItem $res (Join-Path $FramesDir $Matches[1]) 'image/jpeg'
@@ -3704,6 +4501,8 @@ function Invoke-Request($ctx) {
                     } else {
                         Send-FileItem $res (Join-Path $script:VoicesDir $fn) 'audio/wav'
                     }
+                } elseif ($path -match '^/vpreview/([A-Za-z0-9_]+)\.wav$') {
+                    Send-FileItem $res (Join-Path $script:VPreviewDir ($Matches[1] + '.wav')) 'audio/wav'
                 } elseif ($path -match '^/drop/([A-Za-z0-9]+)/(preview\.wav)$') {
                     Send-FileItem $res (Join-Path (Join-Path $script:DropDir $Matches[1]) 'preview.wav') 'audio/wav'
                 } elseif ($path -match '^/imgrefs/([\w\-.]+)$') {

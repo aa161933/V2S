@@ -16,3 +16,7 @@ config.json
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 改代码前手留的备份
+*.bak
+*.bak-*

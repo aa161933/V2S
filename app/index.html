@@ -68,8 +68,38 @@
       background: rgba(91, 140, 255, .09);
     }
     .topq button:hover { background: rgba(91, 140, 255, .18); border-color: rgba(91, 140, 255, .55); }
+    #topUnload { color: #ffcf8a; border-color: rgba(255, 180, 94, .38); background: rgba(255, 180, 94, .1); }
+    #topUnload:hover { color: #10131c; background: #ffb45e; border-color: #ffb45e; }
+    #topUnload:disabled { opacity: .55; cursor: default; }
 
     /* 资产图提示词工坊 */    #imodal .modal-box { width: min(940px, 100%); overflow-y: auto; }
+    .muhint { padding: 12px 16px 4px; font-size: 11.5px; color: var(--dim2); line-height: 1.75; }
+    .muhint b { color: var(--text); }
+    .muhint em { color: #8fa8ff; font-style: normal; }
+    .mugrid { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 6px; }
+    .mucell {
+      position: relative; width: 78px; height: 78px; border: 1px dashed var(--line); border-radius: 9px;
+      display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden;
+      background: var(--panel2); color: #6f7f9c; font-size: 11px; transition: .15s;
+    }
+    .mucell:hover { border-color: #3c4d74; color: #9fb3ff; }
+    .mucell.filled { border-style: solid; border-color: var(--line); cursor: default; }
+    .mucell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .mucell .munum {
+      position: absolute; left: 4px; top: 4px; padding: 0 5px; border-radius: 4px;
+      background: rgba(8, 11, 16, .72); color: #9db2ff; font-size: 9.5px; letter-spacing: .2px;
+    }
+    .mucell .mux {
+      position: absolute; right: 3px; top: 3px; width: 17px; height: 17px; border-radius: 50%;
+      background: rgba(8, 11, 16, .72); color: #fff; border: none; cursor: pointer; font-size: 10px; line-height: 1; padding: 0;
+    }
+    .mucell .mux:hover { background: #b33; }
+    #imdesc {
+      width: calc(100% - 32px); margin: 4px 16px 10px; min-height: 78px; resize: vertical;
+      background: #0e1116; border: 1px solid var(--line); border-radius: 9px; color: var(--text);
+      padding: 10px 12px; font-family: inherit; font-size: 12.5px; line-height: 1.7; outline: none;
+    }
+    #imdesc:focus { border-color: #4a5f9e; }
     .imtabs { gap: 8px; }
     .ipane { padding: 0 16px; display: block; }
     .ipane[hidden] { display: none; }
@@ -103,6 +133,19 @@
     }
 
     /* 打斗剧本升级 */
+    #histmodal .modal-box { width: min(720px, 100%); max-height: 82vh; }
+    .hist-list { padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; min-height: 120px; }
+    .hist-item {
+      display: flex; gap: 10px; align-items: center; padding: 8px; cursor: pointer;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); transition: .15s;
+    }
+    .hist-item:hover { border-color: #3c4d74; transform: translateX(2px); }
+    .hist-item img { width: 92px; height: 56px; object-fit: cover; border-radius: 6px; flex: none; background: #11151d; }
+    .hist-item .hi-main { flex: 1; min-width: 0; }
+    .hist-item .hi-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hist-item .hi-sub { font-size: 11px; color: var(--dim2); margin-top: 4px; }
+    .hist-item.cur { border-color: #4a63a8; box-shadow: 0 0 0 1px #4a63a855 inset; }
+
     #fmodal .fbox { width: min(1080px, 100%); overflow-y: auto; }
     #fsrc { width: calc(100% - 32px); margin: 4px 16px 2px; min-height: 96px; resize: vertical; }
     #fout {
@@ -242,6 +285,8 @@
     .script-body::-webkit-scrollbar { width: 6px; }
     .script-body::-webkit-scrollbar-thumb { background: #2c3444; border-radius: 3px; }
     .script-empty { padding: 18px 10px; font-size: 12px; color: var(--dim2); line-height: 1.7; text-align: center; }
+    .script-foot { flex: none; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--panel2); }
+    .script-foot button { width: 100%; font-size: 12px; padding: 7px 0; }
     .line { display: flex; gap: 8px; padding: 7px 6px; border-radius: 8px; }
     .line:hover { background: var(--panel2); }
     .line .tm {
@@ -487,6 +532,15 @@
       color: var(--dim2); font-size: 11.5px; font-family: inherit; outline: none; padding: 2px 0;
     }
     .hasset input:focus { border-color: #4a5f9e; color: var(--text); }
+    .hasset .hseq {
+      flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: .2px;
+      color: #9db0d4; background: #1a2230; border: 1px solid #26303f;
+      border-radius: 5px; padding: 2px 5px; white-space: nowrap;
+    }
+    .hasset .hnm {
+      max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: var(--text); font-size: 11.5px;
+    }
     .hasset .x { font-size: 12px; }
     .hsegbar select {
       background: var(--panel2); border: 1px solid var(--line); color: var(--text);
@@ -509,10 +563,12 @@
     <div class="logo">拆</div>
     <div>
       <div class="title">视频拆剧本</div>
-      <div class="sub">本地运行 · 语音识别 · 不联网不花钱</div>
+      <div class="sub">本地运行 · 语音识别 · 不联网不花钱 · v1.1</div>
     </div>
     <div class="spacer"></div>
     <div class="topq">
+      <button class="ghost" id="topHist" title="拆过的视频都自动存着：刷新、关窗口、重启电脑都还在，点开就能接着用">🕘 历史</button>
+      <button class="ghost" id="topUnload" title="把画面模型、写作模型、语音模型全部从显存里退出来，给 ComfyUI 腾地方。下次用哪个会重新加载">⏏ 卸载全部</button>
       <button class="ghost" id="topFight" title="把打斗剧本改成能拍的稿：受击账 / 节奏 / 空间调度，附模型与采样参数">⚔ 打斗</button>
       <button class="ghost" id="topImg" title="反推参考图 / 把潦草一句话写成专业生图提示词">🎨 资产图</button>
       <button class="ghost" id="topVoice" title="不拆视频也能用：手打几行台词、选音色、直接出声">🔊 配音台</button>
@@ -603,6 +659,9 @@
         <div class="script-body" id="scriptBody">
           <div class="script-empty">点「🎙 识别台词」出文字，再点「🗣 谁在说」分出是谁讲的（可以改名）。</div>
         </div>
+        <div class="script-foot">
+          <button class="ghost" id="copyAllLines" title="把这一列台词按顺序复制出来，多人对话自动带名字">复制所有台词</button>
+        </div>
       </aside>
     </div>
 
@@ -684,6 +743,17 @@
         <button class="ghost" id="vopen">打开配音文件夹</button>
         <span class="hint" id="vprog"></span>
       </div>
+      <div class="modal-tools">
+        <span class="hint">盖回视频</span>
+        <select id="vdubsrc" title="挑一条拼好的整段配音"></select>
+        <span class="hint" title="整条配音往前或往后挪多少秒。22 表示整条晚 0.22 秒出声，-0.3 表示提前">错位补偿</span>
+        <input id="vduboff" type="number" step="0.05" value="0" style="width:72px" title="正值＝整条往后推，负值＝整条往前挪" />
+        <span class="hint">秒</span>
+        <button class="ghost" id="vdubauto" title="自动比对新配音和原视频的说话节奏，算出该挪多少，然后直接盖">🎯 自动对齐</button>
+        <button class="ghost" id="vdub" title="画面原样不动，只把这条配音盖上去，直接出 mp4">🎬 盖回视频</button>
+        <button class="ghost" id="vopendub" title="打开 D:\V2S\work\dub，盖好的成片都在这">📁 成片目录</button>
+        <span class="hint" id="vdubprog"></span>
+      </div>
 
       <div class="vsep">
         <div class="vsep-head">提取干净人声（拿去当配音参考）</div>
@@ -691,9 +761,18 @@
           <select id="vspk"></select>
           <input id="vname" placeholder="存成什么名字，比如 女主参考" />
           <button class="primary" id="vref">🎧 提取人声</button>
+          <button class="ghost" id="vrefm" title="自动听出男声，挑最好的几段拼成一条参考">♂ 提取男声</button>
+          <button class="ghost" id="vreff" title="自动听出女声，挑最好的几段拼成一条参考">♀ 提取女声</button>
           <span class="hint" id="vrefprog"></span>
         </div>
-        <div class="vnote">用 demucs 把背景音乐、音效扒掉，只留说话声，还能只留某一个人的段落。存到 output\voices。</div>
+        <div class="modal-tools" id="vprevRow" hidden>
+          <button class="ghost" id="vprevplay">▶ 试听</button>
+          <button class="primary" id="vprevsave">💾 保存到参考</button>
+          <button class="ghost" id="vopenvoices" title="打开 D:\V2S\output\voices，翻以前存的声音">📁 打开目录</button>
+          <audio id="vprevaudio" controls style="height:30px;max-width:260px"></audio>
+          <span class="hint" id="vprevname"></span>
+        </div>
+        <div class="vnote">用 demucs 把背景音乐、音效扒掉，只留说话声，还能只留某一个人的段落。先试听，满意了点「保存到参考」，存在 <b>D:\V2S\output\voices</b>。</div>
 
         <div class="vdz" id="vdz">
           <b>任何文件都能直接拖进来 →</b>
@@ -765,6 +844,7 @@
       <div class="modal-tools imtabs">
         <button class="vtab on" data-m="rev">🖼 反推图片</button>
         <button class="vtab" data-m="expand">📝 潦草变专业</button>
+        <button class="vtab" data-m="multi">🧩 多图合成</button>
         <div class="spacer"></div>
         <select id="imodel" title="写提示词的模型，8G 卡优先 4B"></select>
         <span class="hint" id="ifit"></span>
@@ -801,6 +881,15 @@
         <textarea id="irough" placeholder="比如：一个古代女侠站在雨里的院子里，穿绿衣服，提着一盏灯，看着门口"></textarea>
       </div>
 
+      <div class="ipane" id="imultiPane" hidden>
+        <div class="muhint">
+          <b>放一张就多一个格子，最多 9 张，按 图1…图9 编号。</b>直接用人话说怎么组合：<em>图1的脸配图2的身体</em>、<em>图1穿着图2的衣服</em>、<em>图1图2的人物在图3的场景里喝咖啡</em>。出来的是通用提示词（千问 / GPT / 即梦 / MJ 都能用）+ 每张图怎么挂。
+        </div>
+        <div class="mugrid" id="muGrid"></div>
+        <input type="file" id="mufile" accept="image/*" multiple hidden />
+        <textarea id="imdesc" placeholder="比如：图1的脸配图2的身体，穿着图3的衣服，站在图4的场景里"></textarea>
+      </div>
+
       <div class="modal-tools imopt">
         <span class="hint">要补强</span>
         <label class="chip"><input type="checkbox" class="idir" value="材质质感" checked />材质质感</label>
@@ -834,6 +923,20 @@
         <button id="icopy">复制</button>
         <button class="ghost" id="isave">存成 txt</button>
       </div>
+    </div>
+  </div>
+
+  <div class="modal" id="histmodal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span>历史记录 · 刷新不丢</span>
+        <button class="mini" id="histClose">✕</button>
+      </div>
+      <div class="modal-tools">
+        <span class="hint" id="histMeta">—</span>
+        <button class="ghost" id="histClear">清空当前，重新开始</button>
+      </div>
+      <div class="hist-list" id="histList"></div>
     </div>
   </div>
 
@@ -906,9 +1009,10 @@
       <textarea id="fout" readonly placeholder="三个方案会出现在这里；该挂哪个底模、哪套 LoRA、采样器和步数，在按钮行的「⚙ 技术卡」里。"></textarea>
 
       <div class="modal-foot">
-        <span class="hint">复制 / 存 txt 会把三个方案和技术卡一起带走</span>
+        <span class="hint">「一键复制方案」只带正文，粘进 H3 就能用；「复制（含技术卡）」连底模 / LoRA / 采样参数一起带走</span>
         <div class="spacer"></div>
-        <button id="fcopy">复制</button>
+        <button class="primary" id="fcopyBody" title="只复制三个方案的正文，不带技术卡">📋 一键复制方案</button>
+        <button class="ghost" id="fcopy" title="方案 + 技术卡一起复制">复制（含技术卡）</button>
         <button class="ghost" id="fsave">存成 txt</button>
       </div>
     </div>
@@ -944,14 +1048,15 @@
         </span>
         <button class="ghost" id="huse">📋 用当前剧本</button>
         <select id="hseg" title="从当前拆解结果里挑一段"></select>
-        <button class="ghost" id="hframe">🖼 加这帧</button>
-        <button class="ghost" id="himg">＋ 资产图</button>
-        <button class="ghost" id="hvid">＋ 参考视频</button>
+        <button class="ghost" id="hframe" title="把当前这帧加进来；也可以直接把图片拖到按钮或弹窗里">🖼 加这帧</button>
+        <button class="ghost" id="himg" title="加一张资产图；也可以直接把图片拖进来">＋ 资产图</button>
+        <button class="ghost" id="hvid" title="加一段参考视频；也可以直接把视频拖进来">＋ 参考视频</button>
       </div>
 
       <div class="modal-tools">
         <span class="hint">声音参考</span>
         <select id="hvoice" title="output\voices 里提取过的人声"></select>
+        <button class="ghost" id="hvoiceplay" title="试听一下这条参考人声">▶ 试听</button>
         <button class="ghost" id="haud">＋ 加进参考</button>
         <span class="hint">加进来只当音色参考，模型听不到内容</span>
       </div>
@@ -1120,6 +1225,7 @@
         if (toArr(data.segments).length) state.segments = toArr(data.segments);
         if (state.segments.length) distribute();
         state.lastData = data;
+        sessionId = null; lastSnapKey = '';
         render(data);
         $('btnVision').disabled = !state.env.vision;
         const unit = state.mode === 'seq' ? `每 ${state.segment} 秒` : '按镜头';
@@ -1580,6 +1686,169 @@
       renderSpkBar();
     }
 
+    /* —— 一键复制所有人物台词 —— */
+    $('copyAllLines').onclick = async () => {
+      const segs = scriptSegs().filter(g => String(g.text || '').trim());
+      if (!segs.length) { toast('还没有台词，先识别或手打几句'); return; }
+      const names = Array.from(new Set(segs.map(g => Number(g.spk) || 1)));
+      const multi = names.length > 1;
+      const txt = segs.map(g => {
+        const tx = String(g.text).trim();
+        const who = (multi && g.spk) ? spkName(g.spk) + '：' : '';
+        return who + tx;
+      }).join('\n');
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast('已复制 ' + segs.length + ' 句台词' + (multi ? ' · 带说话人' : ''));
+      } catch (e) {
+        const nm = '台词_' + String(state.videoName || '视频').replace(/\.[^.]+$/, '') + '.txt';
+        download(nm, txt, 'text/plain;charset=utf-8');
+        toast('复制失败，已存成 ' + nm);
+      }
+    };
+
+    /* ---------- 历史记录：刷新 / 关窗 / 重启都不丢 ---------- */
+    let sessionId = null;
+    let saveTimer = null;
+    let lastSnapKey = '';
+
+    function snapshot() {
+      return {
+        id: sessionId || '',
+        name: state.videoName || '未命名',
+        t: Date.now(),
+        duration: Number(state.duration) || 0,
+        width: Number(state.width) || 0,
+        height: Number(state.height) || 0,
+        mode: state.mode || 'seq',
+        segment: Number(state.segment) || 3,
+        srtUsed: !!state.srtUsed,
+        hasAudio: !!state.hasAudio,
+        shots: (state.shots || []).map(s => Object.assign({}, s)),
+        segments: (state.segments || []).map(s => Object.assign({}, s)),
+        spkNames: Object.assign({}, state.spkNames || {})
+      };
+    }
+
+    async function saveSession() {
+      if (!state.shots.length && !state.segments.length) return;
+      try {
+        const r = await fetch('/api/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(snapshot())
+        });
+        const d = await r.json();
+        if (d.ok) sessionId = d.id;
+      } catch (e) {}
+    }
+
+    function queueSave() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveSession, 1200);
+    }
+
+    async function loadSession(id, quiet) {
+      try {
+        const r = await fetch('/api/session-get?id=' + encodeURIComponent(id));
+        const d = await r.json();
+        if (!d.ok) { toast(d.error || '这条记录读不出来'); return; }
+        sessionId = d.id;
+        state.videoName = d.name || '';
+        state.duration = Number(d.duration) || 0;
+        state.width = Number(d.width) || 0;
+        state.height = Number(d.height) || 0;
+        state.mode = d.mode === 'shot' ? 'shot' : 'seq';
+        state.segment = Number(d.segment) || 3;
+        state.srtUsed = !!d.srtUsed;
+        state.hasAudio = !!d.hasAudio;
+        state.shots = (d.shots || []).map(s => Object.assign({}, s));
+        state.segments = (d.segments || []).map(s => Object.assign({}, s));
+        state.spkNames = d.spkNames || {};
+        render({ name: state.videoName, duration: state.duration, width: state.width, height: state.height, srtUsed: state.srtUsed });
+        try { refreshButtons(); } catch (e) {}
+        $('histmodal').classList.remove('show');
+        if (!quiet) toast('已打开 ' + state.videoName + ' · ' + state.shots.length + ' 段');
+      } catch (e) {
+        toast('读取失败：' + e.message);
+      }
+    }
+
+    async function openHist() {
+      const box = $('histList');
+      $('histmodal').classList.add('show');
+      box.innerHTML = '<div class="hint" style="padding:24px;text-align:center">读取中…</div>';
+      try {
+        const r = await fetch('/api/sessions');
+        const d = await r.json();
+        const items = d.items || [];
+        $('histMeta').textContent = items.length ? (items.length + ' / 10 条 · 自动保存，满了删最旧') : '还没有记录 · 最多存 10 条';
+        if (!items.length) {
+          box.innerHTML = '<div class="hint" style="padding:24px;text-align:center">拆一次视频就会自动存一条，下次打开还在。</div>';
+          return;
+        }
+        box.innerHTML = '';
+        items.forEach(it => {
+          const row = document.createElement('div');
+          row.className = 'hist-item' + (it.id === sessionId ? ' cur' : '');
+          const img = document.createElement('img');
+          if (it.cover) img.src = it.cover;
+          const main = document.createElement('div');
+          main.className = 'hi-main';
+          const nm = document.createElement('div');
+          nm.className = 'hi-name';
+          nm.textContent = it.name || '未命名';
+          const sub = document.createElement('div');
+          sub.className = 'hi-sub';
+          sub.textContent = (it.time || '') + ' · ' + it.shots + ' 段 · ' + it.lines + ' 句台词 · ' + Math.round(it.dur || 0) + 's';
+          main.append(nm, sub);
+          const del = document.createElement('button');
+          del.className = 'mini';
+          del.textContent = '✕';
+          del.title = '删掉这条';
+          del.onclick = async e => {
+            e.stopPropagation();
+            await fetch('/api/session-del?id=' + encodeURIComponent(it.id), { method: 'POST' });
+            if (it.id === sessionId) sessionId = null;
+            openHist();
+          };
+          row.append(img, main, del);
+          row.onclick = () => loadSession(it.id);
+          box.append(row);
+        });
+      } catch (e) {
+        box.innerHTML = '<div class="hint" style="padding:24px;text-align:center">读取失败：' + e.message + '</div>';
+      }
+    }
+
+    $('topHist').onclick = openHist;
+    $('histClose').onclick = () => $('histmodal').classList.remove('show');
+    $('histmodal').onclick = e => { if (e.target === $('histmodal')) $('histmodal').classList.remove('show'); };
+    $('histClear').onclick = () => {
+      state.shots = []; state.segments = []; state.videoId = null; state.videoName = '';
+      state.spkNames = {}; sessionId = null; lastSnapKey = '';
+      $('grid').innerHTML = '';
+      $('summary').classList.remove('show');
+      $('summary').innerHTML = '';
+      $('barBottom').classList.remove('show');
+      $('script').classList.remove('show');
+      $('empty').style.display = '';
+      $('histmodal').classList.remove('show');
+      try { refreshButtons(); } catch (e) {}
+      toast('清空了，可以导入新视频');
+    };
+
+    document.addEventListener('input', queueSave, true);
+
+    setInterval(() => {
+      if (!state.shots.length && !state.segments.length) return;
+      const s = snapshot();
+      const key = JSON.stringify({ shots: s.shots, segments: s.segments, spkNames: s.spkNames, name: s.name });
+      if (key === lastSnapKey) return;
+      lastSnapKey = key;
+      saveSession();
+    }, 5000);
+
     function dialogueOf(s) {
       // 已经分配好的优先（一句只归一段，跨段台词不会两边都出现）
       const own = String(s.dialogue || '').trim();
@@ -1847,17 +2116,17 @@ ${blocks}
 
     /* ---------- 配音 ---------- */
     const VOICES = [
-      { id: 'f_sweet', name: '少女·甜（女）', gender: 'female', age: 'Teenager', pitch: 'high', speed: 'moderate' },
-      { id: 'f_cool', name: '御姐·冷（女）', gender: 'female', age: 'Youth-Adult', pitch: 'low', speed: 'moderate' },
-      { id: 'f_mature', name: '成熟女声（女）', gender: 'female', age: 'Middle-aged', pitch: 'moderate', speed: 'moderate' },
-      { id: 'f_child', name: '小女孩（女）', gender: 'female', age: 'Child', pitch: 'high', speed: 'moderate' },
-      { id: 'f_elder', name: '老太太（女）', gender: 'female', age: 'Elderly', pitch: 'low', speed: 'slow' },
-      { id: 'm_young', name: '青年男（男）', gender: 'male', age: 'Youth-Adult', pitch: 'moderate', speed: 'moderate' },
-      { id: 'm_low', name: '低沉男（男）', gender: 'male', age: 'Youth-Adult', pitch: 'low', speed: 'moderate' },
-      { id: 'm_teen', name: '少年（男）', gender: 'male', age: 'Teenager', pitch: 'high', speed: 'moderate' },
-      { id: 'm_mid', name: '中年男（男）', gender: 'male', age: 'Middle-aged', pitch: 'low', speed: 'slow' },
-      { id: 'm_elder', name: '老爷子（男）', gender: 'male', age: 'Elderly', pitch: 'low', speed: 'slow' },
-      { id: 'm_child', name: '小男孩（男）', gender: 'male', age: 'Child', pitch: 'high', speed: 'moderate' },
+      { id: 'f_sweet', name: '少女·甜（女）', gender: 'female', age: 'Teenager', pitch: 'high', speed: 'moderate', shift: 1, f0: 288 },
+      { id: 'f_cool', name: '御姐·冷（女）', gender: 'female', age: 'Youth-Adult', pitch: 'low', speed: 'moderate', shift: 0, f0: 195 },
+      { id: 'f_mature', name: '成熟女声（女）', gender: 'female', age: 'Middle-aged', pitch: 'moderate', speed: 'moderate', shift: 0, f0: 208 },
+      { id: 'f_child', name: '小女孩（女）', gender: 'female', age: 'Child', pitch: 'high', speed: 'moderate', shift: 2, f0: 298 },
+      { id: 'f_elder', name: '老太太（女）', gender: 'female', age: 'Elderly', pitch: 'low', speed: 'slow', shift: 0, f0: 170 },
+      { id: 'm_young', name: '青年男（男）', gender: 'male', age: 'Youth-Adult', pitch: 'moderate', speed: 'moderate', shift: 0, f0: 126 },
+      { id: 'm_low', name: '低沉男（男）', gender: 'male', age: 'Youth-Adult', pitch: 'low', speed: 'moderate', shift: -1, f0: 100 },
+      { id: 'm_teen', name: '少年（男）', gender: 'male', age: 'Teenager', pitch: 'high', speed: 'moderate', shift: 0, f0: 172 },
+      { id: 'm_mid', name: '中年男（男）', gender: 'male', age: 'Middle-aged', pitch: 'low', speed: 'slow', shift: 0, f0: 118 },
+      { id: 'm_elder', name: '老爷子（男）', gender: 'male', age: 'Elderly', pitch: 'low', speed: 'slow', shift: 0, f0: 112 },
+      { id: 'm_child', name: '小男孩（男）', gender: 'male', age: 'Child', pitch: 'high', speed: 'moderate', shift: 0, f0: 215 },
     ];
     const voiceById = id => VOICES.find(v => v.id === id) || VOICES[0];
     let voiceMap = {};
@@ -1979,7 +2248,17 @@ ${blocks}
         test.className = 'ghost';
         test.textContent = '试听';
         test.onclick = () => previewVoice(spk, test);
-        row.append(nm, sel, cnt, test);
+        const keep = document.createElement('button');
+        keep.className = 'ghost';
+        keep.textContent = '💾 保存';
+        keep.title = '把刚试听的那一句另存一份，下次再试听不会把它盖掉';
+        keep.onclick = () => savePreview(spk);
+        const opendir = document.createElement('button');
+        opendir.className = 'ghost';
+        opendir.textContent = '📁 目录';
+        opendir.title = '打开 D:\\V2S\\work\\tts，这个人配好的单句都在这';
+        opendir.onclick = openTtsDir;
+        row.append(nm, sel, cnt, test, keep, opendir);
         box.append(row);
       });
     }
@@ -2011,6 +2290,8 @@ ${blocks}
         body.age = v.age;
         body.pitch = v.pitch;
         body.speed = v.speed;
+        body.shift = Number(v.shift) || 0;
+        body.f0 = Number(v.f0) || 0;
       }
       const res = await fetch('/api/tts', {
         method: 'POST',
@@ -2042,15 +2323,19 @@ ${blocks}
       if (cur && String(cur).startsWith('ref:')) sel.value = cur;
     }
 
+    const ttsLast = {};
+
     async function previewVoice(spk, btn) {
-      const line = state.segments.find(g => (Number(g.spk) || 1) === spk && String(g.text || '').trim());
+      const line = allLines().find(g => (Number(g.spk) || 1) === spk && String(g.text || '').trim());
       if (!line) { toast('这个人没有台词'); return; }
       btn.disabled = true;
       btn.textContent = '生成中';
       try {
         const d = await ttsOnce(String(line.text).trim(), pickVoice(spk), '试听_' + spk + '.wav');
         const file = String(d.path).split(/[\\/]/).pop();
-        new Audio('/tts/' + encodeURIComponent(file)).play().catch(() => {});
+        ttsLast[spk] = { file, sec: d.sec, text: String(line.text).trim() };
+        const au = new Audio('/tts/' + encodeURIComponent(file));
+        au.play().catch(() => toast('浏览器拦了播放，点一下页面空白处再点试听'));
         toast('试听好了 · ' + d.sec + 's');
         pollTts();
       } catch (e) {
@@ -2059,6 +2344,26 @@ ${blocks}
       } finally {
         btn.disabled = false;
         btn.textContent = '试听';
+      }
+    }
+
+    async function savePreview(spk) {
+      const cur = ttsLast[spk];
+      if (!cur) { toast('先点「试听」，听过了才有东西可存'); return; }
+      const d0 = new Date();
+      const hhmm = String(d0.getHours()).padStart(2, '0') + String(d0.getMinutes()).padStart(2, '0');
+      const name = '试听_' + spkName(spk) + '_' + hhmm;
+      try {
+        const r = await fetch('/api/tts-keep', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file: cur.file, name })
+        });
+        const d = await r.json();
+        if (!d.ok) { toast(d.error || '没存上'); return; }
+        toast('存好了：' + d.name + '.wav · ' + d.sec + 's，点「目录」就能看到');
+      } catch (e) {
+        toast('没存上：' + e.message);
       }
     }
 
@@ -2080,6 +2385,22 @@ ${blocks}
       let fail = 0;
       let lastErr = '';
       try {
+        try {
+          const s0 = await (await fetch('/api/tts-status')).json();
+          if (!s0.ready) {
+            $('vprog').textContent = '正在加载配音模型…';
+            toast('第一次用要加载配音模型，等十几秒，别关窗口');
+            await fetch('/api/tts-load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const t0 = Date.now();
+            while (Date.now() - t0 < 200000) {
+              await new Promise(r => setTimeout(r, 1500));
+              const s1 = await (await fetch('/api/tts-status')).json();
+              if (s1.ready) { $('vprog').textContent = '模型好了，开始配音…'; break; }
+              if (s1.error) { toast('模型加载失败：' + s1.error); break; }
+              $('vprog').textContent = `加载配音模型… ${Math.round((Date.now() - t0) / 1000)} 秒`;
+            }
+          }
+        } catch (e) {}
         for (let i = 0; i < lines.length; i++) {
           const g = lines[i];
           const spk = Number(g.spk) || 1;
@@ -2089,9 +2410,10 @@ ${blocks}
           try {
             const d = await ttsOnce(String(g.text).trim(), pickVoice(spk), file);
             const est = Math.max(0.8, String(g.text).trim().length / 4.5 + 0.25);
+            const real = Number(d.sec) || 0;
             const start = freeMode ? cursor : (Number(g.start) || 0);
-            if (freeMode) cursor = start + est;
-            lastTts.push({ start, dur: est, path: d.path });
+            if (freeMode) cursor = start + (real || est);
+            lastTts.push({ start, dur: real || est, path: d.path });
             done++;
           } catch (e) {
             fail++;
@@ -2125,9 +2447,111 @@ ${blocks}
         if (!d.ok) throw new Error(d.error || '拼合失败');
         $('vprog').textContent = `整段 ${d.sec}s 已存好`;
         if (!silent) toast('整段拼好了 · ' + d.sec + 's');
+        loadTtsList(name + '.wav');
       } catch (e) {
         toast(e.message);
       }
+    }
+
+    let dubBusy = false;
+
+    async function loadTtsList(want) {
+      const box = $('vdubsrc');
+      if (!box) return;
+      const cur = want || box.value;
+      try {
+        const r = await fetch('/api/tts-list');
+        const d = await r.json();
+        box.innerHTML = '';
+        if (!d.ok || !d.items.length) {
+          const o = document.createElement('option');
+          o.value = '';
+          o.textContent = '还没有拼好的整段';
+          box.append(o);
+          return;
+        }
+        d.items.forEach(it => {
+          const o = document.createElement('option');
+          o.value = it.file;
+          o.textContent = it.name + ' · ' + it.wt;
+          box.append(o);
+        });
+        if (cur && Array.from(box.options).some(o => o.value === cur)) box.value = cur;
+      } catch (e) { }
+    }
+
+    let vprev = { key: '', url: '', name: '' };
+
+    $('vdub').onclick = async () => {
+      if (dubBusy) return;
+      if (!state.videoId) { toast('先在页面上选一条原视频'); return; }
+      const af = $('vdubsrc').value;
+      if (!af) { toast('还没有配音，先点「生成全部台词」再「拼成整段」'); return; }
+      const offset = Number($('vduboff').value) || 0;
+      dubBusy = true;
+      const btn = $('vdub');
+      btn.disabled = true;
+      $('vdubprog').textContent = '盖音轨中… 画面不重编码，几秒';
+      try {
+        const r = await fetch('/api/dub', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: state.videoId, audio: af, offset })
+        });
+        const d = await r.json();
+        if (!d.ok) { toast(d.error || '没盖上'); $('vdubprog').textContent = ''; return; }
+        $('vdubprog').textContent = `✓ ${d.name} · ${d.sizeMB}MB · 视频 ${d.videoSec}s / 配音 ${d.audioSec}s`;
+        toast('盖好了：' + d.name + (d.note ? ' · ' + d.note : ''));
+      } catch (e) {
+        toast('盖音轨失败：' + e.message);
+        $('vdubprog').textContent = '';
+      } finally {
+        dubBusy = false;
+        btn.disabled = false;
+      }
+    };
+
+    $('vopendub').onclick = async () => {
+      try { await fetch('/api/open-dub', { method: 'POST' }); } catch (e) { }
+    };
+
+    $('vdubauto').onclick = async () => {
+      if (dubBusy) return;
+      if (!state.videoId) { toast('先在页面上选一条原视频'); return; }
+      const af = $('vdubsrc').value;
+      if (!af) { toast('还没有配音，先点「生成全部台词」再「拼成整段」'); return; }
+      dubBusy = true;
+      const btn = $('vdubauto');
+      btn.disabled = true;
+      $('vdubprog').textContent = '比对着节奏… 十几秒';
+      try {
+        const r = await fetch('/api/dub-auto', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: state.videoId, audio: af })
+        });
+        const d = await r.json();
+        if (!d.ok) { toast(d.error || '没对上'); $('vdubprog').textContent = ''; return; }
+        $('vduboff').value = d.offset;
+        $('vdubprog').textContent = `✓ 挪了 ${d.offset} 秒（相似度 ${d.score}）· ${d.name}`;
+        toast(`对上了：整条挪 ${d.offset} 秒 · 相似度 ${d.score}`);
+      } catch (e) {
+        toast('自动对齐失败：' + e.message);
+        $('vdubprog').textContent = '';
+      } finally {
+        dubBusy = false;
+        btn.disabled = false;
+      }
+    };
+
+    function showVoicePrev(d, fallbackName) {
+      vprev = { key: d.key || '', url: d.url || '', name: d.name || fallbackName || '参考人声' };
+      $('vprevRow').hidden = false;
+      const au = $('vprevaudio');
+      au.src = d.url + '?t=' + Date.now();
+      au.currentTime = 0;
+      $('vprevname').textContent = `试听 · ${d.sec}s · 满意就点保存`;
+      au.play().catch(() => toast('浏览器拦了播放，点一下页面空白处再点「试听」'));
     }
 
     async function extractRef() {
@@ -2139,7 +2563,7 @@ ${blocks}
         const spk = Number($('vspk').value);
         const raw = ($('vname').value || '').trim();
         const name = raw || (spk >= 0 ? spkName(spk) + '参考' : '整条人声');
-        const body = { id: state.videoId, name };
+        const body = { id: state.videoId, name, preview: true };
         if (spk >= 0) {
           body.speaker = spk;
           body.segments = state.segments.map(g => ({ start: g.start, end: g.end, speaker: Number(g.spk) || 0 }));
@@ -2152,9 +2576,58 @@ ${blocks}
         const d = await r.json();
         if (!d.ok) throw new Error(d.error || '提取失败');
         $('vrefprog').textContent = `好了 ${d.sec}s`;
-        toast('人声提取好了 · ' + d.sec + 's · 在 output\\voices');
+        showVoicePrev(d, name);
       } catch (e) {
         $('vrefprog').textContent = '';
+        toast(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function extractSex(sex) {
+      if (!state.videoId) { toast('先选一条视频'); return; }
+      const label = sex === 'male' ? '男声' : '女声';
+      const btn = sex === 'male' ? $('vrefm') : $('vreff');
+      btn.disabled = true;
+      $('vrefprog').textContent = `听${label}中，第一次要扒人声，等一下…`;
+      try {
+        const body = { id: state.videoId, sex, preview: true };
+        const r = await fetch('/api/voice-sex', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || '提取失败');
+        $('vrefprog').textContent = `${label} ${d.sec}s`;
+        showVoicePrev(d, label + '参考');
+        toast(`${label}挑好了 ${d.segs} 段 · 先听，满意再保存`);
+      } catch (e) {
+        $('vrefprog').textContent = '';
+        toast(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function saveVoicePrev() {
+      if (!vprev.key) { toast('先点上面三个提取按钮，试听满意了再存'); return; }
+      const typed = ($('vname').value || '').trim();
+      const name = typed || vprev.name || '参考人声';
+      const btn = $('vprevsave');
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/voice-save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: vprev.key, name })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || '保存失败');
+        toast('已存 · D:\\V2S\\output\\voices\\' + d.name + '.wav');
+        $('vprevname').textContent = `已保存 ${d.name}.wav · ${d.sec}s`;
+      } catch (e) {
         toast(e.message);
       } finally {
         btn.disabled = false;
@@ -2345,8 +2818,21 @@ ${blocks}
       renderVspk();
       $('vref').disabled = !state.videoId;
       $('vref').title = state.videoId ? '用 demucs 扒出一条干净人声' : '扒人声要先在页面上选一条视频';
+      ['vrefm', 'vreff'].forEach(id => {
+        const b = $(id);
+        if (!b) return;
+        b.disabled = !state.videoId;
+        b.title = state.videoId ? '自动按音高分出男女声，挑该性别的片段拼成一条参考' : '要先在页面上选一条视频';
+      });
       $('vprog').textContent = '';
       $('vrefprog').textContent = '';
+      $('vdubprog').textContent = '';
+      $('vdub').disabled = !state.videoId;
+      $('vdub').title = state.videoId ? '画面原样不动，只把这条配音盖上去，直接出 mp4' : '要先在页面上选一条原视频';
+      loadTtsList();
+      $('vprevRow').hidden = true;
+      $('vprevaudio').removeAttribute('src');
+      vprev = { key: '', url: '', name: '' };
       $('vmodal').classList.add('show');
       pollTts();
       clearInterval(window._ttsTimer);
@@ -2385,6 +2871,33 @@ ${blocks}
     $('vgo').onclick = speakAll;
     $('vasm').onclick = () => assembleVoices(false);
     $('vref').onclick = extractRef;
+    $('vrefm').onclick = () => extractSex('male');
+    $('vreff').onclick = () => extractSex('female');
+    $('vprevsave').onclick = saveVoicePrev;
+    async function openTtsDir() {
+      try {
+        const d = await (await fetch('/api/open-tts', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+        })).json();
+        toast('已打开 ' + (d.path || 'D:\\V2S\\work\\tts'));
+      } catch (e) {
+        toast('打开失败，手动去 D:\\V2S\\work\\tts');
+      }
+    }
+
+    $('vopenvoices').onclick = async () => {
+      try {
+        const r = await fetch('/api/open-voices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const d = await r.json();
+        toast('已打开 ' + (d.path || 'D:\\V2S\\output\\voices'));
+      } catch (e) { toast('打开失败，手动去 D:\\V2S\\output\\voices'); }
+    };
+    $('vprevplay').onclick = () => {
+      const au = $('vprevaudio');
+      if (!au.src) { toast('先提取一次'); return; }
+      au.currentTime = 0;
+      au.play().catch(() => toast('浏览器拦了播放，点一下页面空白处再点'));
+    };
     $('vopen').onclick = async () => {
       try { await fetch('/api/open-output'); } catch (e) {}
       toast('配音在 output\\voices，单句在 work\\tts');
@@ -2741,17 +3254,34 @@ ${blocks}
         const ico = document.createElement('div');
         ico.className = 'ico';
         ico.textContent = '🎙';
+        if (it.url) {
+          ico.title = '点一下试听';
+          ico.style.cursor = 'pointer';
+          ico.onclick = () => {
+            new Audio(it.url + '?t=' + Date.now()).play()
+              .catch(() => toast('浏览器拦了播放，点一下页面空白处再试'));
+          };
+        }
+        const seq = document.createElement('span');
+        seq.className = 'hseq';
+        seq.textContent = '声音' + (i + 1);
         const tag = document.createElement('span');
-        tag.textContent = '声音' + (i + 1);
+        tag.className = 'hnm';
+        const nm = String(it.name || ('声音' + (i + 1)));
+        tag.textContent = nm;
+        const full = '声音' + (i + 1) + '（提示词里叫 Audio ' + (i + 1) + '）· ' + nm;
+        tag.title = full;
+        seq.title = full;
         const inp = document.createElement('input');
         inp.placeholder = '声音特点，如低沉沙哑';
+        inp.style.width = '118px';
         inp.value = it.desc || '';
         inp.oninput = () => { it.desc = inp.value; };
         const x = document.createElement('span');
         x.className = 'x';
         x.textContent = '✕';
         x.onclick = () => { h3.audios.splice(i, 1); renderH3Assets(); };
-        d.append(ico, tag, inp, x);
+        d.append(ico, seq, tag, inp, x);
         box.append(d);
       });
     }
@@ -2809,7 +3339,8 @@ ${blocks}
 
     async function h3Upload(file) {
       try {
-        const r = await fetch('/api/h3-upload?name=ref', { method: 'POST', body: file });
+        const nm = encodeURIComponent((file && file.name) || 'ref');
+        const r = await fetch('/api/h3-upload?name=' + nm, { method: 'POST', body: file });
         const d = await r.json();
         if (!d.ok) { toast(d.error || '上传失败'); return null; }
         return d;
@@ -2895,6 +3426,82 @@ ${blocks}
       if (d) { h3.videos.push({ file: d.file, name: d.name }); renderH3Assets(); }
     });
 
+    /* 拖拽：图片/视频拖到弹窗或按钮上就加进来，不用点上传 */
+    (function initH3Drop() {
+      const box = $('hmodal');
+      if (!box) return;
+      const st = document.createElement('style');
+      st.textContent = '.h3dropping{outline:2px dashed #6b8afd;outline-offset:2px;background:rgba(90,120,255,.16)!important}';
+      document.head.append(st);
+
+      const panel = box.querySelector('.modal') || box;
+      if (getComputedStyle(panel).position === 'static') panel.style.position = 'relative';
+      const tip = document.createElement('div');
+      tip.textContent = '松手就加进来 · 图片=资产图，视频=参考视频，音频=声音参考';
+      tip.style.cssText = 'position:absolute;inset:10px;border:2px dashed #6b8afd;border-radius:12px;display:none;'
+        + 'align-items:center;justify-content:center;font-size:14px;color:#a9bcff;'
+        + 'background:rgba(70,100,220,.10);pointer-events:none;z-index:30;';
+      panel.append(tip);
+
+      let depth = 0;
+      const show = () => { tip.style.display = 'flex'; };
+      const hide = () => { tip.style.display = 'none'; depth = 0; };
+
+      async function addFiles(files, kind, role) {
+        const list = Array.from(files || []);
+        if (!list.length) return;
+        let n = 0;
+        for (const f of list) {
+          const isImg = /^image\//.test(f.type) || /\.(png|jpe?g|webp|bmp)$/i.test(f.name);
+          const isVid = /^video\//.test(f.type) || /\.(mp4|mov|mkv|webm|avi)$/i.test(f.name);
+          const isAud = /^audio\//.test(f.type) || /\.(wav|mp3|m4a|aac|flac|ogg|wma)$/i.test(f.name);
+          if (kind === 'image' && !isImg) continue;
+          if (kind === 'video' && !isVid) continue;
+          if (kind === 'audio' && !isAud) continue;
+          if (isAud) {
+            const r = await fetch('/api/voice-import?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+            const d = await r.json().catch(() => ({ ok: false }));
+            if (!d.ok) { toast(d.error || ('声音没导进来：' + f.name)); continue; }
+            if (!h3.audios.some(a => a.name === d.name)) h3.audios.push({ name: d.name, desc: '', url: d.url });
+            n++;
+            continue;
+          }
+          if (!isImg && !isVid) continue;
+          const d = await h3Upload(f);
+          if (!d) continue;
+          if (isImg) h3.images.push({ file: d.file, name: d.name, role: role || 'identity' });
+          else h3.videos.push({ file: d.file, name: d.name });
+          n++;
+        }
+        if (n) { renderH3Assets(); toast('拖进来 ' + n + ' 个'); }
+        else toast('只认图片、视频、音频，别的不收');
+      }
+
+      const targets = { hframe: { kind: 'image', role: 'scene' }, himg: { kind: 'image', role: 'identity' }, hvid: { kind: 'video' }, haud: { kind: 'audio' } };
+      Object.keys(targets).forEach(id => {
+        const el = $(id);
+        if (!el) return;
+        el.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); el.classList.add('h3dropping'); show(); });
+        el.addEventListener('dragleave', () => el.classList.remove('h3dropping'));
+        el.addEventListener('drop', e => {
+          e.preventDefault(); e.stopPropagation();
+          el.classList.remove('h3dropping');
+          hide();
+          const cfg = targets[id];
+          addFiles(e.dataTransfer.files, cfg.kind, cfg.role);
+        });
+      });
+
+      box.addEventListener('dragenter', e => { e.preventDefault(); depth++; show(); });
+      box.addEventListener('dragover', e => { e.preventDefault(); show(); });
+      box.addEventListener('dragleave', e => { depth--; if (depth <= 0) hide(); });
+      box.addEventListener('drop', e => {
+        e.preventDefault();
+        hide();
+        addFiles(e.dataTransfer.files, '', '');
+      });
+    })();
+
     $('haud').onclick = () => {
       const sel = $('hvoice');
       if (!sel.value) { toast('先去配音面板「提取人声」，才有声音参考'); return; }
@@ -2903,6 +3510,14 @@ ${blocks}
       h3.audios.push({ name: nm, desc: '' });
       renderH3Assets();
       toast('加进来了，最好再写一下声音特点');
+    };
+
+    $('hvoiceplay').onclick = () => {
+      const sel = $('hvoice');
+      if (!sel.value) { toast('先去配音面板「提取人声」，才有声音参考'); return; }
+      const nm = sel.options[sel.selectedIndex].textContent;
+      const au = new Audio('/voices/' + encodeURIComponent(nm + '.wav') + '?t=' + Date.now());
+      au.play().then(() => toast('试听 ' + nm)).catch(() => toast('浏览器拦了播放，点一下页面空白处再点'));
     };
 
     $('hgo').onclick = async () => {
@@ -2980,6 +3595,7 @@ ${blocks}
       document.querySelectorAll('#imodal .vtab').forEach(t => t.classList.toggle('on', t.dataset.m === m));
       $('irevPane').hidden = m !== 'rev';
       $('iexpPane').hidden = m !== 'expand';
+      $('imultiPane').hidden = m !== 'multi';
       $('iana').hidden = m !== 'rev';
     }
 
@@ -3055,6 +3671,107 @@ ${blocks}
         toast('上传失败：' + e.message);
       }
     }
+
+    /* —— 多图合成：最多 9 张，图1…图9 —— */
+    const mu = { list: [] };
+
+    function muRender() {
+      const g = $('muGrid');
+      g.innerHTML = '';
+      const filled = mu.list.length;
+      const total = filled >= 9 ? 9 : filled + 1;
+      for (let i = 0; i < total; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'mucell';
+        const it = mu.list[i];
+        if (it) {
+          cell.classList.add('filled');
+          const im2 = document.createElement('img');
+          im2.src = it.url + '?t=' + it.t;
+          im2.alt = '图' + (i + 1);
+          const num = document.createElement('span');
+          num.className = 'munum';
+          num.textContent = '图' + (i + 1);
+          const x = document.createElement('button');
+          x.className = 'mux';
+          x.textContent = '✕';
+          x.title = '移除这张（后面的编号会往前补）';
+          x.onclick = e => { e.stopPropagation(); mu.list.splice(i, 1); muRender(); };
+          cell.append(im2, num, x);
+        } else {
+          const num = document.createElement('span');
+          num.className = 'munum';
+          num.textContent = '图' + (i + 1);
+          cell.append(num, document.createTextNode('+ 加图'));
+          cell.onclick = () => $('mufile').click();
+        }
+        g.append(cell);
+      }
+    }
+
+    async function muAdd(file) {
+      try {
+        const r = await fetch('/api/img-upload?name=' + encodeURIComponent(file.name), { method: 'POST', body: file });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || '上传失败');
+        mu.list.push({ file: d.file, url: d.url, name: file.name, t: Date.now() });
+        muRender();
+      } catch (e) { toast('上传失败：' + e.message); }
+    }
+
+    $('mufile').onchange = async () => {
+      const files = Array.from($('mufile').files || []);
+      $('mufile').value = '';
+      for (const f of files) {
+        if (mu.list.length >= 9) { toast('最多 9 张，先删一张再加'); break; }
+        await muAdd(f);
+      }
+    };
+
+    ['dragenter', 'dragover'].forEach(ev => $('muGrid').addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); }));
+    $('muGrid').addEventListener('drop', async e => {
+      e.preventDefault(); e.stopPropagation();
+      const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      for (const f of files) {
+        if (!/^image\//.test(f.type)) continue;
+        if (mu.list.length >= 9) { toast('最多 9 张'); break; }
+        await muAdd(f);
+      }
+    });
+
+    async function muGen() {
+      if (!mu.list.length) { toast('至少放一张参考图'); return; }
+      const desc = $('imdesc').value.trim();
+      if (!desc) { toast('写一句你要怎么组合，比如：图1的脸配图2的身体'); return; }
+      img.busy = true;
+      const btn = $('igo');
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '合成中…';
+      $('iprog').textContent = '启动写作模型…首次约 20 秒';
+      try {
+        const r = await fetch('/api/multi-prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ desc: desc, count: mu.list.length, level: $('ilevel').value, dirs: Array.from(document.querySelectorAll('.idir:checked')).map(x => x.value), prev: $('iout').value.trim() })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || '生成失败');
+        $('iout').value = d.text;
+        $('iratio').textContent = mu.list.length + ' 张图 · ' + (d.model || '') + ' · ' + d.seconds + 's · ' + (d.completionTokens || 0) + ' tokens';
+        $('iprog').textContent = '好了，粘到千问图生图里用';
+        toast('提示词好了 · ' + d.seconds + 's');
+      } catch (e) {
+        $('iprog').textContent = '';
+        toast(e.message);
+      } finally {
+        img.busy = false;
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    }
+
+    muRender();
 
     $('idz').onclick = () => $('ifile').click();
     $('ifile').onchange = () => {
@@ -3150,6 +3867,7 @@ ${blocks}
 
     async function imGen(mode) {
       if (img.busy) return;
+      if (img.pane === 'multi' && mode !== 'english') { await muGen(); return; }
       const text = imText();
       if (!text) { toast(img.pane === 'rev' ? '先反推一张图，或者自己写一段' : '先写一句你的想法'); return; }
       const dirs = Array.from(document.querySelectorAll('.idir:checked')).map(x => x.value);
@@ -3217,6 +3935,21 @@ ${blocks}
 
     /* —— 打斗剧本升级 —— */
     const fight = { busy: false, last: '', tech: '' };
+
+    $('topUnload').onclick = async () => {
+      const b = $('topUnload');
+      if (b.disabled) return;
+      const old = b.textContent;
+      b.disabled = true; b.textContent = '⏳ 卸载中…';
+      try {
+        const r = await fetch('/api/unload-all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || '卸载失败');
+        const m = d.msg || '无';
+        toast((m.indexOf('本来就没加载') > -1 ? '当前没加载模型' : '已卸载：' + m) + (d.vram ? ' · 显存 ' + d.vram + ' MiB' : ''));
+      } catch (e) { toast('卸载失败：' + e.message); }
+      b.disabled = false; b.textContent = old;
+    };
 
     $('topFight').onclick = () => $('fmodal').classList.add('show');
     $('fmodalClose').onclick = () => $('fmodal').classList.remove('show');
@@ -3308,6 +4041,12 @@ ${blocks}
       if (!b.hidden && fight.tech) $('ftech').textContent = ([fight.tier, fight.tech].filter(Boolean).join('\n\n'));
     };
 
+    $('fcopyBody').onclick = async () => {
+      const t = ($('fout').value || '').trim();
+      if (!t) { toast('还没有方案，先点「出 3 个方案」'); return; }
+      try { await navigator.clipboard.writeText(t); toast('方案正文已复制 · ' + t.length + ' 字'); }
+      catch (e) { $('fout').focus(); $('fout').select(); document.execCommand('copy'); toast('已复制 · ' + t.length + ' 字'); }
+    };
     $('fcopy').onclick = async () => {
       const t = $('fout').value;
       if (!t) { toast('还没有内容'); return; }
@@ -3362,6 +4101,18 @@ ${blocks}
       else if (!d.python) setStatus('就绪（语音识别未就绪）', true);
       else setStatus('就绪（模型缺失）', true);
     }).catch(() => setStatus('服务未连接', false));
+
+    /* 打开页面就把上次的活儿接回来 */
+    (async () => {
+      try {
+        const r = await fetch('/api/sessions');
+        const d = await r.json();
+        if (d.ok && d.items && d.items.length && !state.shots.length) {
+          await loadSession(d.items[0].id, true);
+          toast('已恢复上次：' + state.videoName + ' · ' + state.shots.length + ' 段');
+        }
+      } catch (e) {}
+    })();
   </script>
 </body>
 
